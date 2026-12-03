@@ -165,6 +165,7 @@ fn main() -> ExitCode {
 }
 
 fn run_mode(paths: &HubPaths, inv: &Invocation) -> Result<u8, String> {
+    session::cleanup_stale_subst_drives(&paths.data);
     let mut config = paths::config(paths)
         .map_err(|e| format!("couldn't read {}: {e}", display_path(&paths.config_file())))?;
     if writes(inv) {

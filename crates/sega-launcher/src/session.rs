@@ -267,7 +267,9 @@ pub fn run(
     };
     let mut attempt = 1;
     loop {
-        let (outcome, hung) = run_once(p, libraries, input, &stop, &log)?;
+        let res = run_once(p, libraries, input, &stop, &log);
+        cleanup_stale_subst_drives(&p.data);
+        let (outcome, hung) = res?;
         let saves_dir = sega_core::saves::dir(&p.data, p.game.slug);
         let _ = sega_core::saves::sync_after(&p.game, &p.runtime, &saves_dir, Host::current());
         if let Some(why) = didnt_start(&outcome, &fs::read_to_string(&log_path).unwrap_or_default())
@@ -295,6 +297,74 @@ fn didnt_start(o: &Outcome, log: &str) -> Option<String> {
         .then(|| early_end(o.ran, &o.status.to_string(), log))
         .flatten()
 }
+
+/// Returns the plain target path when a `QueryDosDeviceW` entry is a leftover
+/// `DefineDosDevice` mapping pointing inside `data_dir`.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn stale_subst_target<'a>(entry: &'a str, data_dir: &Path) -> Option<&'a str> {
+    let path = entry.strip_prefix(r"\??\")?;
+    let raw_base = data_dir.to_string_lossy();
+    let base = raw_base
+        .strip_prefix(r"\\?\")
+        .unwrap_or(&raw_base)
+        .replace('/', r"\")
+        .trim_end_matches('\\')
+        .to_ascii_lowercase();
+    if base.is_empty() {
+        return None;
+    }
+    let norm = path.replace('/', r"\").to_ascii_lowercase();
+    let matches = norm == base
+        || (norm.starts_with(&base) && norm.as_bytes().get(base.len()) == Some(&b'\\'));
+    matches.then_some(path)
+}
+
+/// Removes any leftover `DefineDosDevice` mappings pointing inside `data_dir`
+/// across `A:`..`Z:`.
+#[cfg(windows)]
+pub fn cleanup_stale_subst_drives(data_dir: &Path) {
+    use windows_sys::Win32::Storage::FileSystem::{
+        DDD_EXACT_MATCH_ON_REMOVE, DDD_RAW_TARGET_PATH, DDD_REMOVE_DEFINITION, DefineDosDeviceW,
+        QueryDosDeviceW,
+    };
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let mut buf = vec![0u16; 8192];
+    for b in b'A'..=b'Z' {
+        if matches!(b, b'C' | b'Z') {
+            continue;
+        }
+        let device = format!("{}:", b as char);
+        let dev_w = wide(&device);
+        let n =
+            unsafe { QueryDosDeviceW(dev_w.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) } as usize;
+        if n == 0 {
+            continue;
+        }
+        for slice in buf[..n.min(buf.len())].split(|&c| c == 0) {
+            if slice.is_empty() {
+                continue;
+            }
+            let entry = String::from_utf16_lossy(slice);
+            if let Some(target) = stale_subst_target(&entry, data_dir) {
+                let _ = unsafe {
+                    DefineDosDeviceW(
+                        DDD_REMOVE_DEFINITION | DDD_EXACT_MATCH_ON_REMOVE,
+                        dev_w.as_ptr(),
+                        wide(target).as_ptr(),
+                    ) != 0
+                        || DefineDosDeviceW(
+                            DDD_RAW_TARGET_PATH | DDD_REMOVE_DEFINITION | DDD_EXACT_MATCH_ON_REMOVE,
+                            dev_w.as_ptr(),
+                            wide(&entry).as_ptr(),
+                        ) != 0
+                };
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn cleanup_stale_subst_drives(_data_dir: &Path) {}
 
 /// How many times a game whose boot can hang ([`Plan::boot_hang`]) is
 /// started before the session gives up.
@@ -940,5 +1010,22 @@ mod tests {
             }
         }
         rea_launcher::snapshot!("command-lines.txt", out);
+    }
+
+    #[test]
+    fn stale_subst_target_matches_only_launcher_data_dir() {
+        let data = Path::new(r"C:\Users\p\AppData\Local\rea-sega");
+        assert_eq!(
+            stale_subst_target(
+                r"\??\C:\Users\p\AppData\Local\rea-sega\runtimes\src\Y",
+                data
+            ),
+            Some(r"C:\Users\p\AppData\Local\rea-sega\runtimes\src\Y")
+        );
+        assert_eq!(stale_subst_target(r"\Device\HarddiskVolume2", data), None);
+        assert_eq!(
+            stale_subst_target(r"\??\C:\Users\p\AppData\Local\rea-sega-other\Y", data),
+            None
+        );
     }
 }

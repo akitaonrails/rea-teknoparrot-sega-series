@@ -6,6 +6,20 @@ All notable changes to this launcher. The format follows
 
 ## Unreleased
 
+### Fixed
+
+- Windows: cabinet drive letters in windowsarcadeloader profiles are now
+  redirected in-process (`WAL_DRIVES`), leaving any drive letter already in use
+  on the player's PC untouched instead of shadowing it with `DefineDosDevice`,
+  and sweeping leftover `DefineDosDevice` mappings on launcher startup and
+  session exit (`patches/wal/0006`).
+- Windows / RingEdge: bounded PCP service handler threads (64 KiB stacks,
+  inline fallback instead of panicking on spawn failure, and throttled poll
+  logging) so rapid PCP polling cannot exhaust 32-bit address space in SEGA
+  Racing Classic, blocked `amdaemon.exe` `netsh` loopback modifications in
+  `wal_alls`, and cleared read-only file attributes inherited from dump folders
+  when populating Windows run trees (`patches/wal/0006`).
+
 ## 0.7.5 - 2026-11-23
 
 ### Changed

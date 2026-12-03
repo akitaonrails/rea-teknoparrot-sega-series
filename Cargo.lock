@@ -2127,6 +2127,7 @@ dependencies = [
  "sega-core",
  "signal-hook",
  "tempfile",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

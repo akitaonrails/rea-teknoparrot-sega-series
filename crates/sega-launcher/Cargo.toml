@@ -22,6 +22,9 @@ rea-launcher-win32.workspace = true
 sega-core = { path = "../sega-core" }
 signal-hook = "0.3"
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
 [build-dependencies]
 rea-launcher-build.workspace = true
 

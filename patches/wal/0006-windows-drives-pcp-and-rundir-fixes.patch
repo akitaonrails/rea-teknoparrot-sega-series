@@ -1,0 +1,1641 @@
+diff --git a/crates/launcher/src/main.rs b/crates/launcher/src/main.rs
+index 3e33dfb..0945d41 100644
+--- a/crates/launcher/src/main.rs
++++ b/crates/launcher/src/main.rs
+@@ -580,6 +580,10 @@ fn run(profile: &Profile, opts: &RunOptions, script: Option<script::Script>) ->
+ 
+     wine.set_env(env::PORT, &profile.port.to_string());
+     wine.set_env(env::LOG, &wine.windows_path(&run_dir.join(format!("wal-{}.log", system.name()))));
++    let drives = wine.drive_redirects(&profile.drives, game_root, &profile.run_drives, &run_dir);
++    if !drives.is_empty() {
++        wine.set_env(env::DRIVES, &drives);
++    }
+     if !profile.native_map.is_empty() {
+         let map: Vec<String> = profile.native_map.iter().map(|(k, v)| format!("{k}={v}")).collect();
+         wine.set_env(env::MAP, &map.join(","));
+diff --git a/crates/launcher/src/rundir.rs b/crates/launcher/src/rundir.rs
+index 8a408ab..76e09d8 100644
+--- a/crates/launcher/src/rundir.rs
++++ b/crates/launcher/src/rundir.rs
+@@ -150,10 +150,26 @@ fn mirrored(_src: &Path, _dst: &Path) -> std::io::Result<bool> {
+     Ok(false)
+ }
+ 
++/// Clears the read-only attribute on a copied file (never following symlinks).
++pub fn clear_readonly(path: &Path) {
++    if let Ok(m) = fs::symlink_metadata(path)
++        && !m.file_type().is_symlink()
++    {
++        let mut perms = m.permissions();
++        if perms.readonly() {
++            #[allow(clippy::permissions_set_readonly_false)]
++            perms.set_readonly(false);
++            let _ = fs::set_permissions(path, perms);
++        }
++    }
++}
++
+ /// A copy of `src` with its modification time (what [`mirrored`] compares).
+ #[cfg(windows)]
+ fn copy_mirror(src: &Path, dst: &Path) -> std::io::Result<()> {
++    clear_readonly(dst);
+     fs::copy(src, dst)?;
++    clear_readonly(dst);
+     let modified = fs::metadata(src)?.modified()?;
+     fs::File::options().write(true).open(dst)?.set_modified(modified)
+ }
+@@ -356,6 +372,21 @@ mod tests {
+         fs::remove_dir_all(&g).unwrap();
+     }
+ 
++    #[test]
++    fn clear_readonly_makes_readonly_copy_writable() {
++        let g = tmp("readonly");
++        let f = g.join("playaccount.dat");
++        fs::write(&f, b"v1").unwrap();
++        let mut p = fs::metadata(&f).unwrap().permissions();
++        p.set_readonly(true);
++        fs::set_permissions(&f, p).unwrap();
++        assert!(fs::metadata(&f).unwrap().permissions().readonly());
++        clear_readonly(&f);
++        assert!(!fs::metadata(&f).unwrap().permissions().readonly());
++        fs::File::options().write(true).open(&f).unwrap();
++        fs::remove_dir_all(&g).unwrap();
++    }
++
+     /// A PE32 image laid out as Initial D 8's dump: its import thunks at the start of `.rdata`
+     /// (0x1000, two arrays), the import descriptors in a section of their own (`.mackt`,
+     /// 0x2000), the IAT data directory `iat` (empty in the dump). File offsets = RVAs.
+diff --git a/crates/launcher/src/wine.rs b/crates/launcher/src/wine.rs
+index a8a742d..212aa47 100644
+--- a/crates/launcher/src/wine.rs
++++ b/crates/launcher/src/wine.rs
+@@ -236,6 +236,24 @@ impl Wine {
+         Ok(())
+     }
+ 
++    /// The cabinet drives ([`Self::map_game_drives`], [`Self::map_run_drives`]) for the payload's
++    /// own redirect (`WAL_DRIVES`: `<letter>=<Windows path>|...`): Wine's mount manager gives
++    /// a letter to each disk it finds and replaces a drive link of that letter (a USB disk took
++    /// E:, the AMFS drive of Initial D ARCADE STAGE Zero: amdaemon error 4105).
++    pub fn drive_redirects(&self, drives: &std::collections::BTreeMap<String, PathBuf>, game_root: &Path,
++        run_drives: &std::collections::BTreeMap<String, PathBuf>, run_dir: &Path) -> String
++    {
++        let game = drives.iter().map(|(l, d)| (l, game_root.join(d)));
++        let run = run_drives.iter().map(|(l, d)| (l, if d.as_os_str() == "." { run_dir.to_path_buf() } else { run_dir.join(d) }));
++        game.chain(run)
++            .map(|(letter, target)| {
++                let target = target.canonicalize().unwrap_or(target);
++                format!("{}={}", letter.trim_end_matches(':').to_ascii_uppercase(), self.windows_path(&target))
++            })
++            .collect::<Vec<_>>()
++            .join("|")
++    }
++
+     /// Links folders of drive C: a game reaches by absolute paths (`C:\Gvr`) to folders of its
+     /// run directory (one game runs at a time: the links follow the game launched). A folder the
+     /// dump does not have yet (a save folder, Tekken 7's `C:\perforce\...\Saved`) is made in the
+diff --git a/crates/payload-alls/Cargo.toml b/crates/payload-alls/Cargo.toml
+index e523960..c75251d 100644
+--- a/crates/payload-alls/Cargo.toml
++++ b/crates/payload-alls/Cargo.toml
+@@ -20,6 +20,7 @@ windows-sys = { version = "0.61", features = [
+     "Win32_Foundation",
+     "Win32_Globalization",
+     "Win32_Graphics_Gdi",
++    "Win32_Networking_WinSock",
+     "Win32_System_LibraryLoader",
+     "Win32_System_Registry",
+     "Win32_System_SystemInformation",
+diff --git a/crates/payload-alls/src/daemon.rs b/crates/payload-alls/src/daemon.rs
+index 9b362d0..3c72956 100644
+--- a/crates/payload-alls/src/daemon.rs
++++ b/crates/payload-alls/src/daemon.rs
+@@ -397,6 +397,7 @@ pub(crate) fn init() {
+     }
+     crate::icf::ensure(&cabinet);
+     crate::sysfile::apply();
++    crate::netsh::init();
+     crate::netenv::init(cabinet.subnet);
+     if std::env::var("WAL_ALLS_BOARD").is_ok_and(|v| v.trim() == "chusan") {
+         crate::chuni::init_daemon();
+diff --git a/crates/payload-alls/src/lib.rs b/crates/payload-alls/src/lib.rs
+index c784fdb..4db4651 100644
+--- a/crates/payload-alls/src/lib.rs
++++ b/crates/payload-alls/src/lib.rs
+@@ -99,6 +99,7 @@ mod inifile;
+ mod io4;
+ mod led;
+ mod netenv;
++mod netsh;
+ mod pki;
+ mod registry;
+ mod stat;
+diff --git a/crates/payload-alls/src/netsh.rs b/crates/payload-alls/src/netsh.rs
+new file mode 100644
+index 0000000..993648d
+--- /dev/null
++++ b/crates/payload-alls/src/netsh.rs
+@@ -0,0 +1,367 @@
++//! Blocks `amdaemon.exe` from running `netsh` on the host Windows machine (#27, #19, #25).
++//!
++//! `netenv.rs` reports the cabinet's network adapter at interface index 1. On Windows, interface
++//! index 1 is `"Loopback Pseudo-Interface 1"` (`127.0.0.1`). When `amdaemon.exe` runs elevated,
++//! its `amyNetworkExecuteNetsh` spawns:
++//! - `netsh interface ipv4 set address 1 static 192.168.x.x 255.255.255.0 192.168.x.y`
++//! - `netsh interface ipv4 delete dns 1 all validate=no`
++//! - `netsh interface ipv4 add dns 1 validate=no 192.168.x.y`
++//! which wipes `127.0.0.1` from the host's loopback adapter, drops the payload's own TCP link to
++//! `127.0.0.1:33700`, breaks `ALL.Net` localhost redirects, and causes `os error 10049` on every
++//! later launch.
++
++use std::ffi::{CStr, CString, c_char, c_void};
++use std::sync::atomic::{AtomicUsize, Ordering};
++
++use wal_payload_common::{iat, log};
++use windows_sys::Win32::System::SystemInformation::{GetSystemDirectoryA, GetSystemDirectoryW};
++use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
++
++static REAL_A: AtomicUsize = AtomicUsize::new(0);
++static REAL_W: AtomicUsize = AtomicUsize::new(0);
++static BLOCKED_COUNT: AtomicUsize = AtomicUsize::new(0);
++
++type CreateProcessAFn = unsafe extern "system" fn(
++    *const c_char,
++    *mut c_char,
++    *const c_void,
++    *const c_void,
++    i32,
++    u32,
++    *const c_void,
++    *const c_char,
++    *const c_void,
++    *mut c_void,
++) -> i32;
++
++type CreateProcessWFn = unsafe extern "system" fn(
++    *const u16,
++    *mut u16,
++    *const c_void,
++    *const c_void,
++    i32,
++    u32,
++    *const c_void,
++    *const u16,
++    *const c_void,
++    *mut c_void,
++) -> i32;
++
++/// Splits the first program token from a Win32 command line (quoted or unquoted), returning
++/// `(program, remainder)`.
++fn split_first_token(s: &str) -> Option<(&str, &str)> {
++    let s = s.trim_start();
++    if s.is_empty() {
++        return None;
++    }
++    if let Some(rest) = s.strip_prefix('"') {
++        let end = rest.find('"').unwrap_or(rest.len());
++        let after = rest.get(end + 1..).unwrap_or("");
++        Some((&rest[..end], after))
++    } else {
++        let end = s
++            .find(|c: char| c.is_ascii_whitespace())
++            .unwrap_or(s.len());
++        Some((&s[..end], &s[end..]))
++    }
++}
++
++fn stem_lower(path: &str) -> String {
++    let base = path.trim().trim_matches('"').rsplit(['\\', '/']).next().unwrap_or("");
++    let lower = base.to_ascii_lowercase();
++    lower.strip_suffix(".exe").unwrap_or(&lower).to_string()
++}
++
++/// True when `app` or `cmdline` launches `netsh` directly or through `cmd /c netsh ...`.
++pub(crate) fn is_netsh_invocation(app: Option<&str>, cmdline: Option<&str>) -> bool {
++    if app.is_some_and(|a| stem_lower(a) == "netsh") {
++        return true;
++    }
++    let Some((first, rest)) = cmdline.and_then(split_first_token) else {
++        return false;
++    };
++    let prog = stem_lower(first);
++    if prog == "netsh" {
++        return true;
++    }
++    if prog == "cmd" || app.is_some_and(|a| stem_lower(a) == "cmd") {
++        let mut rem = rest.trim_start();
++        while let Some((tok, next)) = split_first_token(rem) {
++            if tok.eq_ignore_ascii_case("/c") || tok.eq_ignore_ascii_case("/k") {
++                let inner = next.trim_start().trim_start_matches('"');
++                if let Some((inner_prog, _)) = split_first_token(inner)
++                    && stem_lower(inner_prog) == "netsh"
++                {
++                    return true;
++                }
++                break;
++            }
++            if tok.starts_with('/') {
++                rem = next.trim_start();
++            } else {
++                break;
++            }
++        }
++    }
++    false
++}
++
++fn noop_exe_a() -> CString {
++    let mut buf = [0u8; 520];
++    let n = unsafe { GetSystemDirectoryA(buf.as_mut_ptr(), buf.len() as u32) } as usize;
++    let sys = if n > 0 && n < buf.len() {
++        String::from_utf8_lossy(&buf[..n]).into_owned()
++    } else {
++        r"C:\Windows\System32".to_string()
++    };
++    CString::new(format!(r"{}\rundll32.exe", sys.trim_end_matches('\\')))
++        .unwrap_or_else(|_| CString::new(r"C:\Windows\System32\rundll32.exe").unwrap())
++}
++
++fn noop_exe_w() -> Vec<u16> {
++    let mut buf = [0u16; 520];
++    let n = unsafe { GetSystemDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
++    let sys = if n > 0 && n < buf.len() {
++        String::from_utf16_lossy(&buf[..n])
++    } else {
++        r"C:\Windows\System32".to_string()
++    };
++    format!(r"{}\rundll32.exe", sys.trim_end_matches('\\'))
++        .encode_utf16()
++        .chain(Some(0))
++        .collect()
++}
++
++unsafe extern "system" fn create_process_a(
++    app: *const c_char,
++    cmdline: *mut c_char,
++    pa: *const c_void,
++    ta: *const c_void,
++    inherit: i32,
++    flags: u32,
++    env: *const c_void,
++    cwd: *const c_char,
++    si: *const c_void,
++    pi: *mut c_void,
++) -> i32 {
++    let real: CreateProcessAFn = unsafe { std::mem::transmute(REAL_A.load(Ordering::Relaxed)) };
++    let text = |p: *const c_char| {
++        (!p.is_null()).then(|| unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned())
++    };
++    let (app_s, cmd_s) = (text(app), text(cmdline));
++    if is_netsh_invocation(app_s.as_deref(), cmd_s.as_deref()) {
++        BLOCKED_COUNT.fetch_add(1, Ordering::Relaxed);
++        log!(
++            "alls: blocked netsh command: {}",
++            cmd_s.as_deref().or(app_s.as_deref()).unwrap_or("netsh")
++        );
++        let exe = noop_exe_a();
++        let mut dummy_cmd = *b"rundll32.exe\0";
++        return unsafe {
++            real(
++                exe.as_ptr(),
++                dummy_cmd.as_mut_ptr().cast(),
++                pa,
++                ta,
++                inherit,
++                flags | CREATE_NO_WINDOW,
++                env,
++                cwd,
++                si,
++                pi,
++            )
++        };
++    }
++    unsafe { real(app, cmdline, pa, ta, inherit, flags, env, cwd, si, pi) }
++}
++
++unsafe extern "system" fn create_process_w(
++    app: *const u16,
++    cmdline: *mut u16,
++    pa: *const c_void,
++    ta: *const c_void,
++    inherit: i32,
++    flags: u32,
++    env: *const c_void,
++    cwd: *const u16,
++    si: *const c_void,
++    pi: *mut c_void,
++) -> i32 {
++    let real: CreateProcessWFn = unsafe { std::mem::transmute(REAL_W.load(Ordering::Relaxed)) };
++    let text = |p: *const u16| {
++        if p.is_null() {
++            return None;
++        }
++        let len = (0..).take_while(|&i| unsafe { *p.add(i) } != 0).count();
++        Some(String::from_utf16_lossy(unsafe {
++            std::slice::from_raw_parts(p, len)
++        }))
++    };
++    let (app_s, cmd_s) = (text(app), text(cmdline));
++    if is_netsh_invocation(app_s.as_deref(), cmd_s.as_deref()) {
++        BLOCKED_COUNT.fetch_add(1, Ordering::Relaxed);
++        log!(
++            "alls: blocked netsh command: {}",
++            cmd_s.as_deref().or(app_s.as_deref()).unwrap_or("netsh")
++        );
++        let exe = noop_exe_w();
++        let mut dummy_cmd: Vec<u16> = "rundll32.exe".encode_utf16().chain(Some(0)).collect();
++        return unsafe {
++            real(
++                exe.as_ptr(),
++                dummy_cmd.as_mut_ptr(),
++                pa,
++                ta,
++                inherit,
++                flags | CREATE_NO_WINDOW,
++                env,
++                cwd,
++                si,
++                pi,
++            )
++        };
++    }
++    unsafe { real(app, cmdline, pa, ta, inherit, flags, env, cwd, si, pi) }
++}
++
++pub(crate) fn hook_module(base: usize) -> usize {
++    let mut hooked = 0usize;
++    let fns: [(&str, usize, &AtomicUsize); 2] = [
++        ("CreateProcessA", create_process_a as *const () as usize, &REAL_A),
++        ("CreateProcessW", create_process_w as *const () as usize, &REAL_W),
++    ];
++    for dll in [
++        "kernel32.dll",
++        "kernelbase.dll",
++        "api-ms-win-core-processthreads-l1-1-0.dll",
++        "api-ms-win-core-processthreads-l1-1-1.dll",
++        "api-ms-win-core-processthreads-l1-1-2.dll",
++    ] {
++        for (name, replacement, slot) in fns {
++            if let Some(orig) = unsafe { iat::hook_module(base, dll, name, replacement) } {
++                if orig != replacement {
++                    let _ = slot.compare_exchange(0, orig, Ordering::Relaxed, Ordering::Relaxed);
++                }
++                hooked += 1;
++            }
++        }
++    }
++    hooked
++}
++
++pub(crate) fn init() {
++    let hooked = hook_module(iat::game_module());
++    if hooked > 0 {
++        log!("alls: netsh child blocker active ({hooked} IAT hooks)");
++    }
++}
++
++#[cfg(test)]
++pub(crate) fn blocked_count() -> usize {
++    BLOCKED_COUNT.load(Ordering::Relaxed)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn detects_amdaemon_netsh_invocations_without_false_positives() {
++        assert!(is_netsh_invocation(
++            None,
++            Some("netsh interface ipv4 set address 1 static 192.168.158.5 255.255.255.0 192.168.158.254"),
++        ));
++        assert!(is_netsh_invocation(
++            None,
++            Some("netsh.exe interface ipv4 delete dns 1 all validate=no"),
++        ));
++        assert!(is_netsh_invocation(
++            Some(r"C:\Windows\System32\NETSH.EXE"),
++            Some("netsh interface ipv4 add dns 1 validate=no 192.168.158.254"),
++        ));
++        assert!(is_netsh_invocation(
++            None,
++            Some(r#""C:\Windows\System32\cmd.exe" /d /s /c "netsh interface ipv4 set address 1 static 192.168.158.5""#),
++        ));
++        assert!(!is_netsh_invocation(None, Some("ServerBoxD8_Nu_x64.exe")));
++        assert!(!is_netsh_invocation(Some("amdaemon.exe"), Some("amdaemon.exe -c config.json")));
++        assert!(!is_netsh_invocation(None, Some("notepad.exe netsh.txt")));
++    }
++
++    #[test]
++    fn create_process_hooks_intercept_netsh_and_return_zero_exit_code() {
++        use std::ffi::CString;
++        use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
++        use windows_sys::Win32::System::Threading::{
++            CREATE_NO_WINDOW, CreateProcessA, CreateProcessW, GetExitCodeProcess,
++            PROCESS_INFORMATION, STARTUPINFOA, STARTUPINFOW, WaitForSingleObject,
++        };
++
++        init();
++        let before = blocked_count();
++        let mut cmd = CString::new(
++            "netsh interface ipv4 set address 1 static 192.168.158.5 255.255.255.0 192.168.158.254",
++        )
++        .unwrap()
++        .into_bytes_with_nul();
++        let mut si: STARTUPINFOA = unsafe { std::mem::zeroed() };
++        si.cb = std::mem::size_of::<STARTUPINFOA>() as u32;
++        let mut pi: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
++        let ok = unsafe {
++            CreateProcessA(
++                std::ptr::null(),
++                cmd.as_mut_ptr(),
++                std::ptr::null(),
++                std::ptr::null(),
++                0,
++                CREATE_NO_WINDOW,
++                std::ptr::null(),
++                std::ptr::null(),
++                &si,
++                &mut pi,
++            )
++        };
++        assert_ne!(ok, 0, "hooked CreateProcessA should succeed");
++        assert_eq!(blocked_count(), before + 1, "ANSI netsh call must be intercepted");
++        assert_eq!(unsafe { WaitForSingleObject(pi.hProcess, 5_000) }, WAIT_OBJECT_0);
++        let mut code = 99u32;
++        assert_ne!(unsafe { GetExitCodeProcess(pi.hProcess, &mut code) }, 0);
++        assert_eq!(code, 0);
++        unsafe {
++            CloseHandle(pi.hThread);
++            CloseHandle(pi.hProcess);
++        }
++
++        let mut wcmd: Vec<u16> = "netsh interface ipv4 delete dns 1 all validate=no"
++            .encode_utf16()
++            .chain(Some(0))
++            .collect();
++        let mut wsi: STARTUPINFOW = unsafe { std::mem::zeroed() };
++        wsi.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
++        let mut wpi: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
++        let wok = unsafe {
++            CreateProcessW(
++                std::ptr::null(),
++                wcmd.as_mut_ptr(),
++                std::ptr::null(),
++                std::ptr::null(),
++                0,
++                CREATE_NO_WINDOW,
++                std::ptr::null(),
++                std::ptr::null(),
++                &wsi,
++                &mut wpi,
++            )
++        };
++        assert_ne!(wok, 0, "hooked CreateProcessW should succeed");
++        assert_eq!(blocked_count(), before + 2, "Wide netsh call must be intercepted");
++        assert_eq!(unsafe { WaitForSingleObject(wpi.hProcess, 5_000) }, WAIT_OBJECT_0);
++        let mut wcode = 99u32;
++        assert_ne!(unsafe { GetExitCodeProcess(wpi.hProcess, &mut wcode) }, 0);
++        assert_eq!(wcode, 0);
++        unsafe {
++            CloseHandle(wpi.hThread);
++            CloseHandle(wpi.hProcess);
++        }
++    }
++}
+diff --git a/crates/payload-common/src/drive.rs b/crates/payload-common/src/drive.rs
+index c093be4..490d5b7 100644
+--- a/crates/payload-common/src/drive.rs
++++ b/crates/payload-common/src/drive.rs
+@@ -41,8 +41,9 @@ struct Config {
+ 
+ static CONFIG: OnceLock<Config> = OnceLock::new();
+ 
+-fn letter() -> u8 {
+-    CONFIG.get().map_or(b'D', |c| c.letter)
++/// The redirected drive of [`init_letter`] (none with [`init_drives`] alone).
++fn letter() -> Option<u8> {
++    CONFIG.get().map(|c| c.letter)
+ }
+ 
+ fn target() -> &'static Target {
+@@ -71,7 +72,7 @@ fn target() -> &'static Target {
+             ansi.extend_from_slice(folder.as_bytes());
+             wide.extend(folder.encode_utf16());
+         }
+-        log!("drive: {}:\\ redirected to {}", letter() as char, String::from_utf16_lossy(&wide));
++        log!("drive: {}:\\ redirected to {}", letter().unwrap_or(b'D') as char, String::from_utf16_lossy(&wide));
+         Target { ansi, wide }
+     })
+ }
+@@ -119,19 +120,92 @@ fn skip<T: Copy + Into<u32>>(mut r: Redirected<T>, target_len: usize) -> Redirec
+ }
+ 
+ fn ansi(p: *const u8) -> Redirected<u8> {
+-    let r = skip(unsafe { rewrite_drive(p, letter(), &target().ansi) }, target().ansi.len());
+-    match game_drive() {
+-        Some(g) if !r.is_replaced() => unsafe { rewrite_drive(p, g.letter, &g.ansi) },
+-        _ => r,
++    if let Some(letter) = letter() {
++        let r = skip(unsafe { rewrite_drive(p, letter, &target().ansi) }, target().ansi.len());
++        if r.is_replaced() {
++            return r;
++        }
++    }
++    if let Some(g) = game_drive() {
++        let r = unsafe { rewrite_drive(p, g.letter, &g.ansi) };
++        if r.is_replaced() {
++            return r;
++        }
+     }
++    for d in mapped() {
++        let r = unsafe { rewrite_drive(p, d.letter, &d.ansi) };
++        if r.is_replaced() {
++            return r;
++        }
++    }
++    Redirected { original: p, replaced: None }
+ }
+ 
+ fn wide(p: *const u16) -> Redirected<u16> {
+-    let r = skip(unsafe { rewrite_drive(p, letter(), &target().wide) }, target().wide.len());
+-    match game_drive() {
+-        Some(g) if !r.is_replaced() => unsafe { rewrite_drive(p, g.letter, &g.wide) },
+-        _ => r,
++    if let Some(letter) = letter() {
++        let r = skip(unsafe { rewrite_drive(p, letter, &target().wide) }, target().wide.len());
++        if r.is_replaced() {
++            return r;
++        }
++    }
++    if let Some(g) = game_drive() {
++        let r = unsafe { rewrite_drive(p, g.letter, &g.wide) };
++        if r.is_replaced() {
++            return r;
++        }
++    }
++    for d in mapped() {
++        let r = unsafe { rewrite_drive(p, d.letter, &d.wide) };
++        if r.is_replaced() {
++            return r;
++        }
++    }
++    Redirected { original: p, replaced: None }
++}
++
++/// A drive of the launcher's `WAL_DRIVES` (the profile's cabinet drives): its folder.
++struct MappedDrive {
++    letter: u8,
++    ansi: Vec<u8>,
++    wide: Vec<u16>,
++}
++
++/// `WAL_DRIVES=<letter>=<Windows path>|...`: the profile's cabinet drives (E:, Y:...),
++/// redirected to their folders whatever Wine's drive letters are (its mount manager gives a
++/// letter to each disk it finds and replaces the launcher's link of that letter: a USB disk
++/// took E:, Initial D ARCADE STAGE Zero's AMFS drive, amdaemon error 4105).
++fn mapped() -> &'static [MappedDrive] {
++    static DRIVES: OnceLock<Vec<MappedDrive>> = OnceLock::new();
++    DRIVES.get_or_init(|| {
++        let Ok(spec) = std::env::var(wal_protocol::env::DRIVES) else { return Vec::new() };
++        spec.split('|')
++            .filter_map(|entry| {
++                let (letter, path) = entry.split_once('=')?;
++                let letter = letter.trim().bytes().next()?.to_ascii_uppercase();
++                if !letter.is_ascii_uppercase() || path.is_empty() {
++                    return None;
++                }
++                let path = path.trim_end_matches('\\');
++                log!("drive: {}:\\ redirected to {path}", letter as char);
++                Some(MappedDrive { letter, ansi: ansi_path(path), wide: path.encode_utf16().collect() })
++            })
++            .collect()
++    })
++}
++
++/// `path` in the ANSI code page (the narrow file functions' paths).
++fn ansi_path(path: &str) -> Vec<u8> {
++    use windows_sys::Win32::Globalization::{CP_ACP, WideCharToMultiByte};
++    if path.is_ascii() {
++        return path.as_bytes().to_vec();
+     }
++    let wide: Vec<u16> = path.encode_utf16().collect();
++    let mut out = vec![0u8; wide.len() * 4];
++    let n = unsafe {
++        WideCharToMultiByte(CP_ACP, 0, wide.as_ptr(), wide.len() as i32, out.as_mut_ptr(), out.len() as i32, std::ptr::null(), std::ptr::null_mut())
++    };
++    out.truncate(n.max(0) as usize);
++    out
+ }
+ 
+ /// `WAL_GAME_DRIVE=<letter>`: the game runs from the root of that drive, as on the cabinet
+@@ -170,10 +244,16 @@ fn game_drive() -> Option<&'static GameDrive> {
+ }
+ 
+ fn drive_bits() -> u32 {
+-    let mut bits = 1 << 2 | 1 << (letter() - b'A');
++    let mut bits = 1 << 2;
++    if let Some(letter) = letter() {
++        bits |= 1 << (letter - b'A');
++    }
+     if let Some(g) = game_drive() {
+         bits |= 1 << (g.letter - b'A');
+     }
++    for d in mapped() {
++        bits |= 1 << (d.letter - b'A');
++    }
+     bits
+ }
+ 
+@@ -320,9 +400,12 @@ fn init_game_drive() {
+     if let Some(o) = unsafe { iat::hook("ole32.dll", "CoCreateInstance", CoCreateInstance as *const () as usize) } {
+         GRAPH_ORIG[0].store(o, Ordering::Relaxed);
+     }
+-    if game_drive().is_none() {
++    if game_drive().is_none() && mapped().is_empty() {
+         return;
+     }
++    // the current directory is the game drive's root: with the cabinet drives alone, it is
++    // left to Wine
++    let count = if game_drive().is_some() { 5 } else { 3 };
+     let hooks: [(&str, usize); 5] = [
+         ("GetLogicalDrives", GetLogicalDrives as *const () as usize),
+         ("GetDriveTypeA", GetDriveTypeA as *const () as usize),
+@@ -330,7 +413,7 @@ fn init_game_drive() {
+         ("GetCurrentDirectoryA", GetCurrentDirectoryA as *const () as usize),
+         ("GetCurrentDirectoryW", GetCurrentDirectoryW as *const () as usize),
+     ];
+-    for (i, (name, f)) in hooks.into_iter().enumerate() {
++    for (i, (name, f)) in hooks.into_iter().take(count).enumerate() {
+         if let Some(o) = unsafe { iat::hook("kernel32.dll", name, f) } {
+             GAME_DRIVE_ORIG[i].store(o, Ordering::Relaxed);
+         }
+@@ -424,10 +507,14 @@ macro_rules! hooks {
+                 let original: unsafe extern "system" fn($($pt,)+ $($t),*) -> $ret =
+                     unsafe { std::mem::transmute(ORIG[$idx].load(Ordering::Relaxed)) };
+                 let ret = unsafe { original($($p.ptr(),)+ $($a),*) };
++                // Preserve original Win32 GetLastError across unset env checks and drop (3934b50).
++                let error = unsafe { windows_sys::Win32::Foundation::GetLastError() };
+                 // CreateFileA/W: INVALID_HANDLE_VALUE
+                 if $idx <= 1 && ret as isize == -1 && file_trace() {
+                     trace_failed_open(stringify!($name), [$($p.ptr() as usize),+][0], $idx == 1);
+                 }
++                $(drop($p);)+
++                unsafe { windows_sys::Win32::Foundation::SetLastError(error) };
+                 ret
+             }
+         )*
+@@ -441,15 +528,75 @@ macro_rules! hooks {
+         pub fn init_letter(letter: u8, var: &str, default: &str) {
+             let _ = CONFIG.set(Config { letter: letter.to_ascii_uppercase(), var: var.to_string(), default: default.to_string() });
+             prepare_data_dir();
+-            init_game_drive();
+-            init_mmio(None);
+-            $(
+-                if let Some(o) = unsafe { iat::hook("kernel32.dll", stringify!($name), $name as *const () as usize) } {
+-                    ORIG[$idx].store(o, Ordering::Relaxed);
++            install();
++        }
++
++        /// Installs the redirection of the launcher's cabinet drives (`WAL_DRIVES`), in every
++        /// program the payload runs in; a system's own [`init_letter`] adds its drive to it.
++        pub fn init_drives() {
++            if !mapped().is_empty() {
++                install();
++            }
++        }
++
++        /// The hooks, once (a second IAT hook would take the first one as the original).
++        fn install() {
++            static ONCE: std::sync::Once = std::sync::Once::new();
++            ONCE.call_once(|| {
++                init_game_drive();
++                init_mmio(None);
++                redirect_module_base(iat::game_module());
++                for crt in CRT_MODULES {
++                    redirect_module(crt);
++                }
++                // the payload's own files on the cabinet drives (the AMEX board's Y:\amex, the
++                // image information E:\ICF1)
++                if !mapped().is_empty() {
++                    redirect_self();
+                 }
+-            )*
+-            for crt in CRT_MODULES {
+-                redirect_module(crt);
++                if !mapped().is_empty() || std::env::var("WAL_DRIVE_LATE_DLLS").is_ok_and(|v| v == "1") {
++                    $(
++                        crate::late_hooks::hook("kernel32.dll", stringify!($name), $name as *const () as usize, &ORIG[$idx]);
++                    )*
++                    log!("drive: redirect in the game's later DLLs too");
++                }
++            });
++        }
++
++        /// The payload DLL's own file functions (the Rust standard library's kernel32 imports).
++        fn redirect_self() {
++            use windows_sys::Win32::System::LibraryLoader::{
++                GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, GetModuleHandleExW,
++            };
++            let mut module = std::ptr::null_mut();
++            let flags = GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;
++            if unsafe { GetModuleHandleExW(flags, redirect_self as *const () as *const u16, &mut module) } == 0 || module.is_null() {
++                log!("drive: the payload's own module not found");
++                return;
++            }
++            redirect_module_base(module as usize);
++        }
++
++        /// Redirects the file functions of an already-known module base (`kernel32.dll`,
++        /// `kernelbase.dll`, and modern Windows file api-sets, e.g. `IndRun.dll`, #22/#27).
++        pub fn redirect_module_base(base: usize) {
++            if base == 0 {
++                return;
++            }
++            for dll in [
++                "kernel32.dll",
++                "kernelbase.dll",
++                "api-ms-win-core-file-l1-1-0.dll",
++                "api-ms-win-core-file-l1-2-0.dll",
++                "api-ms-win-core-file-l2-1-0.dll",
++            ] {
++                $(
++                    if let Some(o) = unsafe { iat::hook_module(base, dll, stringify!($name), $name as *const () as usize) } {
++                        if o != $name as *const () as usize {
++                            let _ = ORIG[$idx].compare_exchange(0, o, Ordering::Relaxed, Ordering::Relaxed);
++                        }
++                    }
++                )*
+             }
+         }
+ 
+@@ -462,12 +609,7 @@ macro_rules! hooks {
+                 return false;
+             }
+             log!("drive: redirecting {module} file functions");
+-            $(
+-                if let Some(o) = unsafe { iat::hook_module(base, "kernel32.dll", stringify!($name), $name as *const () as usize) } {
+-                    // the module and the game import the same kernel32 function
+-                    let _ = ORIG[$idx].compare_exchange(0, o, Ordering::Relaxed, Ordering::Relaxed);
+-                }
+-            )*
++            redirect_module_base(base);
+             // Winning Eleven 2008's sound.dll opens its banks with mmioOpenA
+             init_mmio(Some(base));
+             true
+@@ -505,3 +647,37 @@ hooks! {
+     24 CopyFileA [ansi; from: *const u8, to: *const u8] (fail_if_exists: i32) -> i32;
+     25 CopyFileW [wide; from: *const u16, to: *const u16] (fail_if_exists: i32) -> i32;
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn wal_drives_redirects_cabinet_letter_and_preserves_last_error() {
++        let base = std::env::temp_dir().join(format!("wal-drive-test-{}", std::process::id()));
++        let amfs = base.join("AMFS");
++        std::fs::create_dir_all(&amfs).unwrap();
++        std::fs::write(amfs.join("sysfile.dat"), b"SEGA_AMFS_OK").unwrap();
++
++        let amfs_plain = amfs
++            .display()
++            .to_string()
++            .strip_prefix(r"\\?\")
++            .map(str::to_string)
++            .unwrap_or_else(|| amfs.display().to_string());
++        unsafe {
++            std::env::set_var(wal_protocol::env::DRIVES, format!("V={amfs_plain}"));
++        }
++        init_drives();
++
++        // `std::fs::read` goes through the hooked file APIs without any OS `V:` drive mounted!
++        let bytes = std::fs::read(r"V:\sysfile.dat").expect("V:\\sysfile.dat redirected");
++        assert_eq!(bytes, b"SEGA_AMFS_OK");
++
++        // Opening an absent file on `V:\` must preserve ENOENT (`ERROR_FILE_NOT_FOUND` = 2).
++        let err = std::fs::read(r"V:\missing.dat").unwrap_err();
++        assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
++
++        let _ = std::fs::remove_dir_all(&base);
++    }
++}
+diff --git a/crates/payload-common/src/lib.rs b/crates/payload-common/src/lib.rs
+index 0bd15c8..9cf5bff 100644
+--- a/crates/payload-common/src/lib.rs
++++ b/crates/payload-common/src/lib.rs
+@@ -178,6 +178,8 @@ pub fn start(name: &'static str) {
+             crash::init();
+             // this program's own options, before any is read
+             exe_env::apply();
++            // the profile's cabinet drives, before the system's own code opens files on them
++            drive::init_drives();
+             // before the X11 driver starts (its first window or screen query)
+             desktop::unmanaged();
+             crash::dump_threads_at();
+diff --git a/crates/payload-ringedge/src/pcp.rs b/crates/payload-ringedge/src/pcp.rs
+index 8ee43a0..58fea22 100644
+--- a/crates/payload-ringedge/src/pcp.rs
++++ b/crates/payload-ringedge/src/pcp.rs
+@@ -36,10 +36,61 @@
+ use std::collections::HashMap;
+ use std::io::{Read, Write};
+ use std::net::{TcpListener, TcpStream};
+-use std::sync::OnceLock;
++use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
++use std::sync::{Arc, OnceLock};
++use std::time::Duration;
+ 
+ use wal_payload_common::log;
+ 
++/// Explicit stack size for PCP listener and client threads so rapid short-lived polls (such as
++/// ID8's `mxgcatcher` `request=isupdate` loop, #28) cannot exhaust a 32-bit process's 2 GiB
++/// address space with multi-megabyte default PE thread stacks.
++const HANDLER_STACK: usize = 64 * 1024;
++const MAX_CONCURRENT_HANDLERS: usize = 32;
++
++static ACTIVE_HANDLERS: AtomicUsize = AtomicUsize::new(0);
++#[cfg(test)]
++static PEAK_HANDLERS: AtomicUsize = AtomicUsize::new(0);
++
++struct HandlerGuard;
++
++impl HandlerGuard {
++    fn try_acquire() -> Option<Self> {
++        let mut cur = ACTIVE_HANDLERS.load(Ordering::Relaxed);
++        loop {
++            if cur >= MAX_CONCURRENT_HANDLERS {
++                return None;
++            }
++            match ACTIVE_HANDLERS.compare_exchange_weak(
++                cur,
++                cur + 1,
++                Ordering::AcqRel,
++                Ordering::Relaxed,
++            ) {
++                Ok(_) => break,
++                Err(actual) => cur = actual,
++            }
++        }
++        #[cfg(test)]
++        {
++            PEAK_HANDLERS.fetch_max(cur + 1, Ordering::Relaxed);
++        }
++        Some(Self)
++    }
++}
++
++impl Drop for HandlerGuard {
++    fn drop(&mut self) {
++        ACTIVE_HANDLERS.fetch_sub(1, Ordering::Release);
++    }
++}
++
++#[derive(Default)]
++struct ServiceCounters {
++    connects: AtomicU64,
++    requests: AtomicU64,
++}
++
+ const MXMASTER: u16 = 40100;
+ const MXKEYCHIP: u16 = 40106;
+ const MXKEYCHIP_DATA: u16 = 40107;
+@@ -127,14 +178,7 @@ pub(crate) fn start() {
+     for (port, name) in services {
+         match TcpListener::bind(("127.0.0.1", port)) {
+             Ok(listener) => {
+-                std::thread::spawn(move || {
+-                    for stream in listener.incoming().flatten() {
+-                        std::thread::spawn(move || match port {
+-                            AUTH_DATA => serve_place_info(stream),
+-                            _ => serve(stream, name, port == MXKEYCHIP_DATA),
+-                        });
+-                    }
+-                });
++                spawn_listener(listener, port, name);
+             }
+             Err(e) => log!("pcp: cannot listen on {port} ({name}): {e}"),
+         }
+@@ -142,9 +186,62 @@ pub(crate) fn start() {
+     log!("pcp: mxmaster on {MXMASTER}, mxkeychip on {MXKEYCHIP}/{MXKEYCHIP_DATA}, auth on {AUTH}/{AUTH_DATA}");
+ }
+ 
+-fn serve(mut stream: TcpStream, name: &str, binary: bool) {
++fn spawn_listener(listener: TcpListener, port: u16, name: &'static str) {
++    let counters = Arc::new(ServiceCounters::default());
++    let _ = std::thread::Builder::new()
++        .name(format!("pcp-{name}"))
++        .stack_size(HANDLER_STACK)
++        .spawn(move || {
++            for stream in listener.incoming().flatten() {
++                dispatch_client(stream, port, name, &counters);
++            }
++        });
++}
++
++fn dispatch_client(
++    stream: TcpStream,
++    port: u16,
++    name: &'static str,
++    counters: &Arc<ServiceCounters>,
++) {
++    if port == AUTH_DATA {
++        let conn_n = counters.connects.fetch_add(1, Ordering::Relaxed) + 1;
++        serve_place_info(stream, should_log_pcp_count(conn_n));
++        return;
++    }
++    if let Some(guard) = HandlerGuard::try_acquire() {
++        let counters_cl = Arc::clone(counters);
++        let cloned = stream.try_clone().ok();
++        let spawned = std::thread::Builder::new()
++            .stack_size(HANDLER_STACK)
++            .spawn(move || {
++                let _guard = guard;
++                serve(stream, name, port == MXKEYCHIP_DATA, &counters_cl);
++            });
++        if spawned.is_ok() {
++            return;
++        }
++        // Spawn failed under extreme memory pressure (`guard` + `stream` dropped inside closure):
++        // fall back inline on the cloned socket if available rather than panicking (`#28`).
++        if let Some(fallback) = cloned {
++            let _ = fallback.set_read_timeout(Some(Duration::from_millis(250)));
++            let _ = fallback.set_write_timeout(Some(Duration::from_millis(250)));
++            serve(fallback, name, port == MXKEYCHIP_DATA, counters);
++        }
++        return;
++    }
++    let _ = stream.set_read_timeout(Some(Duration::from_millis(250)));
++    let _ = stream.set_write_timeout(Some(Duration::from_millis(250)));
++    serve(stream, name, port == MXKEYCHIP_DATA, counters);
++}
++
++fn serve(mut stream: TcpStream, name: &str, binary: bool, counters: &ServiceCounters) {
+     let _ = stream.set_nodelay(true);
+-    log!("pcp: {name}: client connected");
++    let conn_n = counters.connects.fetch_add(1, Ordering::Relaxed) + 1;
++    let log_conn = should_log_pcp_count(conn_n);
++    if log_conn {
++        log!("pcp: {name}: client connected (#{conn_n})");
++    }
+     if binary {
+         // data channel of the keychip's encrypt/decrypt requests: logged only
+         let mut buf = [0u8; 512];
+@@ -152,7 +249,10 @@ fn serve(mut stream: TcpStream, name: &str, binary: bool) {
+             if n == 0 {
+                 break;
+             }
+-            log!("pcp: {name}: {n} bytes {:02X?}", &buf[..n.min(64)]);
++            let req_n = counters.requests.fetch_add(1, Ordering::Relaxed) + 1;
++            if should_log_pcp_count(req_n) {
++                log!("pcp: {name}: {n} bytes {:02X?}", &buf[..n.min(64)]);
++            }
+         }
+         return;
+     }
+@@ -176,18 +276,29 @@ fn serve(mut stream: TcpStream, name: &str, binary: bool) {
+                 "mxnetwork" => network_answer(&request),
+                 _ => service_answer(&request),
+             };
+-            log!("pcp: {name}: {request} -> {reply}");
++            let req_n = counters.requests.fetch_add(1, Ordering::Relaxed) + 1;
++            if should_log_pcp_count(req_n) {
++                if req_n >= 100 {
++                    log!("pcp: {name}: {request} -> {reply} (#{req_n})");
++                } else {
++                    log!("pcp: {name}: {request} -> {reply}");
++                }
++            }
+             if stream.write_all(format!("{reply}\r\n>").as_bytes()).is_err() {
+                 return;
+             }
+         }
+     }
+-    log!("pcp: {name}: client disconnected");
++    if log_conn {
++        log!("pcp: {name}: client disconnected");
++    }
+ }
+ 
+ /// The auth data channel: the `place.info` record.
+-fn serve_place_info(mut stream: TcpStream) {
+-    log!("pcp: auth data: place.info record sent");
++fn serve_place_info(mut stream: TcpStream, log_it: bool) {
++    if log_it {
++        log!("pcp: auth data: place.info record sent");
++    }
+     let _ = stream.write_all(&[0u8; PLACE_INFO_SIZE]);
+ }
+ 
+@@ -488,3 +599,67 @@ fn foreground_args(n: &str) -> String {
+     let spec = std::env::var("WAL_RINGEDGE_FOREGROUND").unwrap_or_else(|_| "3=-t".into());
+     spec.split(';').filter_map(|item| item.split_once('=')).find(|(k, _)| k.trim() == n).map(|(_, v)| v.trim().to_string()).unwrap_or_default()
+ }
++
++pub(crate) fn should_log_pcp_count(n: u64) -> bool {
++    n <= 8 || n == 100 || n == 1_000 || (n >= 10_000 && n.is_multiple_of(10_000))
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn throttles_repetitive_pcp_poll_logs_after_initial_burst() {
++        for n in 1..=8 {
++            assert!(should_log_pcp_count(n), "initial request {n} should log");
++        }
++        assert!(!should_log_pcp_count(9));
++        assert!(!should_log_pcp_count(50));
++        assert!(should_log_pcp_count(100));
++        assert!(!should_log_pcp_count(101));
++        assert!(should_log_pcp_count(1_000));
++        assert!(!should_log_pcp_count(5_555));
++        assert!(should_log_pcp_count(10_000));
++        assert!(should_log_pcp_count(20_000));
++    }
++
++    #[test]
++    fn rapid_mxgcatcher_poll_burst_succeeds_within_handler_cap() {
++        PEAK_HANDLERS.store(0, Ordering::Relaxed);
++        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
++        let addr = listener.local_addr().unwrap();
++        spawn_listener(listener, MXGCATCHER, "mxgcatcher");
++
++        let mut workers = Vec::new();
++        for _ in 0..8 {
++            workers.push(
++                std::thread::Builder::new()
++                    .stack_size(HANDLER_STACK)
++                    .spawn(move || {
++                        for _ in 0..40 {
++                            let mut s = TcpStream::connect(addr).unwrap();
++                            s.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
++                            s.write_all(b"request=isupdate\r\n").unwrap();
++                            let mut reply = Vec::new();
++                            let mut chunk = [0u8; 128];
++                            while !reply.windows(2).any(|w| w == b"\r\n") {
++                                let n = s.read(&mut chunk).unwrap();
++                                assert!(n > 0);
++                                reply.extend_from_slice(&chunk[..n]);
++                            }
++                            let text = String::from_utf8_lossy(&reply);
++                            assert!(
++                                text.contains("response=isupdate&result=success"),
++                                "unexpected reply: {text:?}"
++                            );
++                        }
++                    })
++                    .unwrap(),
++            );
++        }
++        for w in workers {
++            w.join().unwrap();
++        }
++        assert!(PEAK_HANDLERS.load(Ordering::Relaxed) <= MAX_CONCURRENT_HANDLERS);
++    }
++}
+diff --git a/crates/protocol/src/lib.rs b/crates/protocol/src/lib.rs
+index b1726e7..7d4bfbf 100644
+--- a/crates/protocol/src/lib.rs
++++ b/crates/protocol/src/lib.rs
+@@ -32,6 +32,10 @@ pub mod env {
+     pub const MAP: &str = "WAL_MAP";
+     /// "1": the game was started again at its payload's request ([`Message::Relaunch`]).
+     pub const RELAUNCH: &str = "WAL_RELAUNCH";
++    /// The profile's cabinet drives, `<letter>=<Windows path>` separated by `|`: the payload
++    /// redirects their paths itself (Wine's mount manager or a real Windows drive can already own
++    /// those letters).
++    pub const DRIVES: &str = "WAL_DRIVES";
+ }
+ 
+ /// Digital inputs of the virtual stick, as bits of [`StickState::buttons`].
+diff --git a/crates/winhost/Cargo.toml b/crates/winhost/Cargo.toml
+index 5b6bdbc..29e7378 100644
+--- a/crates/winhost/Cargo.toml
++++ b/crates/winhost/Cargo.toml
+@@ -21,6 +21,7 @@ windows-sys = { version = "0.61", features = [
+     "Win32_Foundation",
+     "Win32_Security",
+     "Win32_Storage_FileSystem",
++    "Win32_System_Console",
+     "Win32_System_JobObjects",
+     "Win32_System_Threading",
+     "Win32_UI_WindowsAndMessaging",
+diff --git a/crates/winhost/src/main.rs b/crates/winhost/src/main.rs
+index c17fa69..104b9b1 100644
+--- a/crates/winhost/src/main.rs
++++ b/crates/winhost/src/main.rs
+@@ -220,16 +220,27 @@ fn run(profile: &Profile, args: &Args, script: Option<script::Script>) -> Result
+         }
+     }
+     let run_exe_dir = run_dir.join(&exe_subdir);
++    let redirects = drive_redirects(
++        &profile.drives,
++        game_root,
++        &profile.run_drives,
++        &run_dir,
++        !args.dry_run,
++    )?;
+     let (_drives, _c_folders) = if args.dry_run {
+         (None, None)
+     } else {
+         (
+-            Some(native::Drives::map(&profile.drives, game_root)?),
++            Some(native::Drives::map(
++                &profile.drives,
++                game_root,
++                loader.is_some(),
++            )?),
+             Some(native::CFolders::map(&profile.c_folders, &run_dir, game_root)),
+         )
+     };
+-    if !profile.run_drives.is_empty() || !profile.registry.is_empty() || !profile.fonts.is_empty() {
+-        eprintln!("winhost: run_drives, registry and fonts of the profile are not applied on Windows");
++    if !profile.registry.is_empty() || !profile.fonts.is_empty() {
++        eprintln!("winhost: registry and fonts of the profile are not applied on Windows");
+     }
+ 
+     let log_path = run_dir.join(format!("wal-{}.log", system.name()));
+@@ -239,6 +250,9 @@ fn run(profile: &Profile, args: &Args, script: Option<script::Script>) -> Result
+         (env::LOG.into(), log_path.display().to_string()),
+         ("WAL_SINDEN_BORDER".into(), "0".into()),
+     ];
++    if !redirects.is_empty() {
++        vars.push((env::DRIVES.into(), redirects));
++    }
+     if !profile.native_map.is_empty() {
+         let map: Vec<String> = profile.native_map.iter().map(|(k, v)| format!("{k}={v}")).collect();
+         vars.push((env::MAP.into(), map.join(",")));
+@@ -282,7 +296,7 @@ fn run(profile: &Profile, args: &Args, script: Option<script::Script>) -> Result
+         return Ok(0);
+     }
+ 
+-    let server = server::Server::start(profile.port)?;
++    let server = start_server(profile.port)?;
+     // programs left running beside the game (amdaemon), through wal-loader with the payload
+     for program in &profile.background {
+         let words: Vec<String> = screen_args(&program.split(' ').filter(|w| !w.is_empty()).map(String::from).collect::<Vec<_>>());
+@@ -361,3 +375,77 @@ fn run(profile: &Profile, args: &Args, script: Option<script::Script>) -> Result
+     }
+     Ok(code)
+ }
++
++#[cfg(windows)]
++fn drive_redirects(
++    drives: &std::collections::BTreeMap<String, PathBuf>,
++    game_root: &Path,
++    run_drives: &std::collections::BTreeMap<String, PathBuf>,
++    run_dir: &Path,
++    create_dirs: bool,
++) -> Result<String> {
++    let mut parts = Vec::new();
++    for (letter, dir) in drives {
++        let target = game_root.join(dir);
++        if create_dirs {
++            std::fs::create_dir_all(&target)
++                .with_context(|| format!("creating {}", target.display()))?;
++        }
++        let letter = letter.trim_end_matches(':').to_ascii_uppercase();
++        parts.push(format!("{letter}={}", native::plain_abs(&target)?));
++    }
++    for (letter, dir) in run_drives {
++        let target = if dir.as_os_str() == "." {
++            run_dir.to_path_buf()
++        } else {
++            run_dir.join(dir)
++        };
++        if create_dirs {
++            std::fs::create_dir_all(&target)
++                .with_context(|| format!("creating {}", target.display()))?;
++        }
++        let letter = letter.trim_end_matches(':').to_ascii_uppercase();
++        parts.push(format!("{letter}={}", native::plain_abs(&target)?));
++    }
++    Ok(parts.join("|"))
++}
++
++#[cfg(windows)]
++fn start_server(port: u16) -> Result<server::Server> {
++    use std::os::windows::process::CommandExt;
++    match server::Server::start(port) {
++        Ok(s) => Ok(s),
++        Err(first_err) => {
++            let loopback_missing = std::net::TcpListener::bind(("127.0.0.1", 0))
++                .err()
++                .is_some_and(|e| {
++                    e.kind() == std::io::ErrorKind::AddrNotAvailable
++                        || e.raw_os_error() == Some(10049)
++                });
++            if !loopback_missing {
++                return Err(first_err);
++            }
++            let _ = Command::new("netsh")
++                .args([
++                    "interface",
++                    "ipv4",
++                    "add",
++                    "address",
++                    "1",
++                    "127.0.0.1",
++                    "255.0.0.0",
++                ])
++                .creation_flags(native::CREATE_NO_WINDOW)
++                .status();
++            if let Ok(s) = server::Server::start(port) {
++                eprintln!("winhost: restored 127.0.0.1 on Windows loopback interface");
++                return Ok(s);
++            }
++            bail!(
++                "127.0.0.1 is missing from Windows loopback (os error 10049, removed by an earlier elevated amdaemon run); \
++                 restore it once in an Administrator terminal: \
++                 netsh interface ipv4 add address \"Loopback Pseudo-Interface 1\" 127.0.0.1 255.0.0.0"
++            )
++        }
++    }
++}
+diff --git a/crates/winhost/src/native.rs b/crates/winhost/src/native.rs
+index bff428e..667e66e 100644
+--- a/crates/winhost/src/native.rs
++++ b/crates/winhost/src/native.rs
+@@ -4,9 +4,12 @@
+ 
+ use std::collections::BTreeMap;
+ use std::path::{Component, Path, PathBuf};
++use std::sync::{Mutex, Once};
+ 
+ use anyhow::{Context, Result, bail};
+ 
++static ACTIVE_DRIVES: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
++
+ fn wide(s: &str) -> Vec<u16> {
+     s.encode_utf16().chain([0]).collect()
+ }
+@@ -17,53 +20,197 @@ fn plain(p: &Path) -> String {
+     s.strip_prefix(r"\\?\").map(str::to_string).unwrap_or(s)
+ }
+ 
+-/// The cabinet's drive letters (profile `drives`: `e: amfs`), each a folder of the dump, defined
+-/// for this logon session with `DefineDosDevice` (as `subst` does) for the time of the game. A
+-/// letter the computer already uses is shadowed meanwhile (the session's definition goes
+-/// first), and given back when the game ends.
++/// Absolute plain Windows path (no `\\?\` prefix).
++pub fn plain_abs(p: &Path) -> Result<String> {
++    Ok(plain(&std::path::absolute(p)?))
++}
++
++/// Returns the plain target path when a `QueryDosDeviceW` entry is a leftover `DefineDosDevice`
++/// folder mapping created by an earlier launcher session (`\??\<drive>:\...\runtimes\...` or
++/// `\??\<drive>:\...\wal\run\...`), and `None` for physical volumes or unrelated mappings (#22).
++pub fn stale_wal_dos_target(entry: &str) -> Option<&str> {
++    let path = entry.strip_prefix(r"\??\")?;
++    let bytes = path.as_bytes();
++    if bytes.len() < 3
++        || !bytes[0].is_ascii_alphabetic()
++        || bytes[1] != b':'
++        || !matches!(bytes[2], b'\\' | b'/')
++    {
++        return None;
++    }
++    let norm = path.replace('/', r"\").to_ascii_lowercase();
++    (norm.contains(r"\runtimes\") || norm.contains(r"\wal\run\")).then_some(path)
++}
++
++fn query_dos_targets(device: &str) -> Vec<String> {
++    use windows_sys::Win32::Storage::FileSystem::QueryDosDeviceW;
++    let mut buf = vec![0u16; 8192];
++    let n = unsafe { QueryDosDeviceW(wide(device).as_ptr(), buf.as_mut_ptr(), buf.len() as u32) }
++        as usize;
++    if n == 0 {
++        return Vec::new();
++    }
++    buf[..n.min(buf.len())]
++        .split(|&c| c == 0)
++        .filter(|s| !s.is_empty())
++        .map(String::from_utf16_lossy)
++        .collect()
++}
++
++fn remove(device: &str, target: &str) -> bool {
++    use windows_sys::Win32::Storage::FileSystem::{
++        DDD_EXACT_MATCH_ON_REMOVE, DDD_REMOVE_DEFINITION, DefineDosDeviceW,
++    };
++    unsafe {
++        DefineDosDeviceW(
++            DDD_REMOVE_DEFINITION | DDD_EXACT_MATCH_ON_REMOVE,
++            wide(device).as_ptr(),
++            wide(target).as_ptr(),
++        ) != 0
++    }
++}
++
++fn remove_raw(device: &str, raw_target: &str) -> bool {
++    use windows_sys::Win32::Storage::FileSystem::{
++        DDD_EXACT_MATCH_ON_REMOVE, DDD_RAW_TARGET_PATH, DDD_REMOVE_DEFINITION, DefineDosDeviceW,
++    };
++    unsafe {
++        DefineDosDeviceW(
++            DDD_RAW_TARGET_PATH | DDD_REMOVE_DEFINITION | DDD_EXACT_MATCH_ON_REMOVE,
++            wide(device).as_ptr(),
++            wide(raw_target).as_ptr(),
++        ) != 0
++    }
++}
++
++/// Removes any leftover `DefineDosDevice` mappings from a force-killed previous session across
++/// drive letters `A:`..`Z:` (#22).
++pub fn cleanup_stale_drives() {
++    for b in b'A'..=b'Z' {
++        if matches!(b, b'C' | b'Z') {
++            continue;
++        }
++        let device = format!("{}:", b as char);
++        for entry in query_dos_targets(&device) {
++            if let Some(target) = stale_wal_dos_target(&entry)
++                && (remove(&device, target) || remove_raw(&device, &entry))
++            {
++                eprintln!("winhost: cleaned stale drive {device} -> {target}");
++            }
++        }
++    }
++}
++
++unsafe extern "system" fn console_ctrl_handler(_ctrl_type: u32) -> i32 {
++    if let Ok(mut guard) = ACTIVE_DRIVES.lock() {
++        for (device, target) in guard.drain(..).rev() {
++            let _ = remove(&device, &target);
++        }
++    }
++    0
++}
++
++fn install_ctrl_handler() {
++    static ONCE: Once = Once::new();
++    ONCE.call_once(|| unsafe {
++        let _ = windows_sys::Win32::System::Console::SetConsoleCtrlHandler(
++            Some(console_ctrl_handler),
++            1,
++        );
++    });
++}
++
++/// The cabinet's drive letters (profile `drives`: `e: amfs`), each a folder of the dump.
++///
++/// When `payload_redirects` is true (`WAL_DRIVES`) and a drive letter is already mounted on the
++/// player's computer (such as an external `E:` disk, #22 and #27), `Drives::map` leaves the host
++/// drive untouched so Windows Explorer is never shadowed and UAC elevation is not required.
+ pub struct Drives {
+     defined: Vec<(String, String)>,
+ }
+ 
+ impl Drives {
+-    pub fn map(drives: &BTreeMap<String, PathBuf>, root: &Path) -> Result<Drives> {
++    pub fn map(
++        drives: &BTreeMap<String, PathBuf>,
++        root: &Path,
++        payload_redirects: bool,
++    ) -> Result<Drives> {
++        cleanup_stale_drives();
++        install_ctrl_handler();
+         let mut defined = Vec::new();
+         for (letter, directory) in drives {
+             let letter = letter.trim_end_matches(':').to_ascii_uppercase();
+-            if letter.len() != 1 || !letter.as_bytes()[0].is_ascii_alphabetic() || matches!(letter.as_str(), "C" | "Z") {
++            if letter.len() != 1
++                || !letter.as_bytes()[0].is_ascii_alphabetic()
++                || matches!(letter.as_str(), "C" | "Z")
++            {
+                 bail!("invalid cabinet drive {letter:?}: use a letter other than C or Z");
+             }
+-            if directory.as_os_str().is_empty() || directory.components().any(|c| !matches!(c, Component::Normal(_))) {
+-                bail!("drive {letter}: directory must be relative to the dump root: {}", directory.display());
++            if directory.as_os_str().is_empty()
++                || directory
++                    .components()
++                    .any(|c| !matches!(c, Component::Normal(_)))
++            {
++                bail!(
++                    "drive {letter}: directory must be relative to the dump root: {}",
++                    directory.display()
++                );
+             }
+             let target = root.join(directory);
+-            std::fs::create_dir_all(&target).with_context(|| format!("creating drive {letter}: directory {}", target.display()))?;
+-            let target = plain(&std::path::absolute(&target)?);
++            std::fs::create_dir_all(&target).with_context(|| {
++                format!("creating drive {letter}: directory {}", target.display())
++            })?;
++            let target = plain_abs(&target)?;
+             let device = format!("{letter}:");
+-            // a definition a previous run left (the launcher ended without its cleanup)
+-            while remove(&device, &target) {}
+-            if unsafe { windows_sys::Win32::Storage::FileSystem::DefineDosDeviceW(0, wide(&device).as_ptr(), wide(&target).as_ptr()) } == 0 {
+-                bail!("mapping drive {device} to {target}: {}", std::io::Error::last_os_error());
++            if payload_redirects && !query_dos_targets(&device).is_empty() {
++                eprintln!(
++                    "winhost: drive {device} is already in use on this computer; redirecting in-process -> {target}"
++                );
++                continue;
++            }
++            if unsafe {
++                windows_sys::Win32::Storage::FileSystem::DefineDosDeviceW(
++                    0,
++                    wide(&device).as_ptr(),
++                    wide(&target).as_ptr(),
++                )
++            } == 0
++            {
++                if payload_redirects {
++                    eprintln!(
++                        "winhost: drive {device} could not be mapped on host ({}); redirecting in-process -> {target}",
++                        std::io::Error::last_os_error()
++                    );
++                    continue;
++                }
++                bail!(
++                    "mapping drive {device} to {target}: {}",
++                    std::io::Error::last_os_error()
++                );
+             }
+             eprintln!("winhost: drive {device} -> {target}");
++            if let Ok(mut guard) = ACTIVE_DRIVES.lock() {
++                guard.push((device.clone(), target.clone()));
++            }
+             defined.push((device, target));
+         }
+         Ok(Drives { defined })
+     }
+ }
+ 
+-fn remove(device: &str, target: &str) -> bool {
+-    use windows_sys::Win32::Storage::FileSystem::{DDD_EXACT_MATCH_ON_REMOVE, DDD_REMOVE_DEFINITION, DefineDosDeviceW};
+-    unsafe { DefineDosDeviceW(DDD_REMOVE_DEFINITION | DDD_EXACT_MATCH_ON_REMOVE, wide(device).as_ptr(), wide(target).as_ptr()) != 0 }
+-}
+-
+ impl Drop for Drives {
+     fn drop(&mut self) {
+         for (device, target) in self.defined.drain(..).rev() {
++            if let Ok(mut guard) = ACTIVE_DRIVES.lock() {
++                guard.retain(|(d, t)| !(d == &device && t == &target));
++            }
+             if remove(&device, &target) {
+                 eprintln!("winhost: drive {device} given back");
+             } else {
+-                eprintln!("winhost: drive {device} could not be given back: {}", std::io::Error::last_os_error());
++                eprintln!(
++                    "winhost: drive {device} could not be given back: {}",
++                    std::io::Error::last_os_error()
++                );
+             }
+         }
+     }
+@@ -103,14 +250,23 @@ impl CFolders {
+                 }
+                 Err(_) => {}
+             }
+-            let made_parent = at.parent().is_some_and(|p| std::fs::create_dir_all(p).is_ok());
++            let made_parent = at
++                .parent()
++                .is_some_and(|p| std::fs::create_dir_all(p).is_ok());
+             match junction::create(&target, &at) {
+                 Ok(()) => {
+                     eprintln!("winhost: C:\\{name} -> {}", target.display());
+                     made.push(at);
+                 }
+                 // optional data (the attract's information movie): the game runs without it
+-                Err(e) => eprintln!("winhost: C:\\{name} not linked ({e}{})", if made_parent { "" } else { ", its parent folder could not be made" }),
++                Err(e) => eprintln!(
++                    "winhost: C:\\{name} not linked ({e}{})",
++                    if made_parent {
++                        ""
++                    } else {
++                        ", its parent folder could not be made"
++                    }
++                ),
+             }
+         }
+         CFolders { made }
+@@ -176,14 +332,22 @@ pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+ /// architecture; what is missing is reported.
+ pub fn check_tricks(tricks: &[String], game64: bool) {
+     let windir = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+-    let system = Path::new(&windir).join(if game64 || !cfg!(target_pointer_width = "64") { "System32" } else { "SysWOW64" });
++    let system = Path::new(&windir).join(if game64 || !cfg!(target_pointer_width = "64") {
++        "System32"
++    } else {
++        "SysWOW64"
++    });
+     for verb in tricks {
+         let dlls: &[&str] = match verb.as_str() {
+             "xact" => &["xactengine3_7.dll", "xaudio2_7.dll", "x3daudio1_7.dll"],
+             "d3dx9" => &["d3dx9_43.dll"],
+             _ => continue,
+         };
+-        let missing: Vec<&str> = dlls.iter().copied().filter(|d| !system.join(d).is_file()).collect();
++        let missing: Vec<&str> = dlls
++            .iter()
++            .copied()
++            .filter(|d| !system.join(d).is_file())
++            .collect();
+         if !missing.is_empty() {
+             eprintln!(
+                 "winhost: {} missing from {} ({verb}): install Microsoft's DirectX End-User Runtime (June 2010)",
+@@ -193,3 +357,96 @@ pub fn check_tricks(tricks: &[String], game64: bool) {
+         }
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn recognizes_only_stale_wal_dos_device_targets() {
++        assert_eq!(
++            stale_wal_dos_target(r"\??\C:\Users\jay\AppData\Local\rea-initiald\runtimes\ta5\AMFS"),
++            Some(r"C:\Users\jay\AppData\Local\rea-initiald\runtimes\ta5\AMFS")
++        );
++        assert_eq!(
++            stale_wal_dos_target(r"\??\D:\wal\run\alls\initial-d-the-arcade-season-5\Option"),
++            Some(r"D:\wal\run\alls\initial-d-the-arcade-season-5\Option")
++        );
++        assert_eq!(stale_wal_dos_target(r"\Device\HarddiskVolume3"), None);
++        assert_eq!(stale_wal_dos_target(r"\Device\CdRom0"), None);
++        assert_eq!(
++            stale_wal_dos_target(r"\??\Volume{12345678-1234-1234-1234-1234567890ab}"),
++            None
++        );
++        assert_eq!(stale_wal_dos_target(r"\??\E:\Games\MyExternalDrive"), None);
++    }
++
++    #[test]
++    fn cleans_stale_wal_subst_and_preserves_existing_host_drives() {
++        let base = std::env::temp_dir().join(format!("wal-winhost-test-{}", std::process::id()));
++        let stale_dir = base.join("runtimes").join("ta3").join("AMFS");
++        let existing_dir = base.join("user-external-disk");
++        let game_root = base.join("runtimes").join("ta5");
++        std::fs::create_dir_all(&stale_dir).unwrap();
++        std::fs::create_dir_all(&existing_dir).unwrap();
++        std::fs::create_dir_all(&game_root).unwrap();
++
++        // Pick two currently-unused drive letters for isolated testing.
++        let free: Vec<char> = (b'G'..=b'Y')
++            .map(|b| b as char)
++            .filter(|&c| query_dos_targets(&format!("{c}:")).is_empty())
++            .take(2)
++            .collect();
++        assert_eq!(free.len(), 2, "expected two unused drive letters under Wine");
++        let (stale_letter, host_letter) = (free[0], free[1]);
++        let stale_dev = format!("{stale_letter}:");
++        let host_dev = format!("{host_letter}:");
++        let stale_plain = plain_abs(&stale_dir).unwrap();
++        let host_plain = plain_abs(&existing_dir).unwrap();
++
++        unsafe {
++            assert_ne!(
++                windows_sys::Win32::Storage::FileSystem::DefineDosDeviceW(
++                    0,
++                    wide(&stale_dev).as_ptr(),
++                    wide(&stale_plain).as_ptr(),
++                ),
++                0
++            );
++            assert_ne!(
++                windows_sys::Win32::Storage::FileSystem::DefineDosDeviceW(
++                    0,
++                    wide(&host_dev).as_ptr(),
++                    wide(&host_plain).as_ptr(),
++                ),
++                0
++            );
++        }
++
++        let mut map = BTreeMap::new();
++        map.insert(stale_letter.to_string(), PathBuf::from("AMFS"));
++        map.insert(host_letter.to_string(), PathBuf::from("AppData"));
++
++        {
++            let _drives = Drives::map(&map, &game_root, true).unwrap();
++            // `stale_letter` had a stale `\runtimes\ta3\AMFS` mapping: cleaned and remapped to ta5.
++            let stale_now = query_dos_targets(&stale_dev);
++            assert!(
++                stale_now.iter().any(|t| t.contains(r"ta5\AMFS")),
++                "expected {stale_dev} remapped to ta5, got {stale_now:?}"
++            );
++            // `host_letter` belonged to a non-WAL host drive: never shadowed (#22, #27)!
++            let host_now = query_dos_targets(&host_dev);
++            assert!(
++                host_now.iter().any(|t| t.contains("user-external-disk")),
++                "expected {host_dev} left untouched, got {host_now:?}"
++            );
++            assert!(!host_now.iter().any(|t| t.contains(r"ta5\AppData")));
++        }
++
++        // After `Drives::drop`, `stale_dev` is given back and `host_dev` still belongs to the host.
++        assert!(query_dos_targets(&stale_dev).is_empty());
++        let _ = remove(&host_dev, &host_plain);
++        let _ = std::fs::remove_dir_all(&base);
++    }
++}
