@@ -6,6 +6,8 @@ All notable changes to this launcher. The format follows
 
 ## Unreleased
 
+## 0.7.6 - 2026-12-03
+
 ### Fixed
 
 - Windows: cabinet drive letters in windowsarcadeloader profiles are now
