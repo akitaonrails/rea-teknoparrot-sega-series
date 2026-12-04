@@ -6,7 +6,7 @@
 
 use rea_launcher::hub::HubPaths;
 use rea_launcher::hub::bindings::Bindings;
-use rea_launcher::wheel::PedalAxis;
+use rea_launcher::wheel::{PedalAxis, Source, WheelProfile};
 use rea_launcher_native::feeder::{self, Frame, InputService, Tuning, Wire};
 use sega_core::input::{Button, Cabinet, StickLayout, default_pad_map};
 use sega_core::launch::LindberghWheel;
@@ -71,12 +71,25 @@ pub fn lindbergh_wheel(paths: &HubPaths) -> Option<LindberghWheel> {
     let w = feeder::find_wheel_with_profile(Some(&paths.wheel_file()))?;
     // a pedal resting at the top of its range reads backwards
     let pedal = |p: Option<PedalAxis>| p.map(|a| (a.axis, a.rest > 0));
+    let saved = [paths.wheel_file(), HubPaths::shared_wheel_file()]
+        .into_iter()
+        .find_map(|f| std::fs::read_to_string(f).ok())
+        .and_then(|t| WheelProfile::<Button>::from_cfg(&t))
+        .filter(|p| (p.wheel.vid, p.wheel.pid) == (w.vid, w.pid));
+    let paddles = saved.and_then(|p| {
+        let btn = |target: Button| {
+            p.buttons.iter().find_map(|(b, bind)| {
+                (*b == target && bind.source == Source::Wheel).then_some(bind.button as u32)
+            })
+        };
+        btn(Button::GearUp).zip(btn(Button::GearDown))
+    });
     Some(LindberghWheel {
         guid: w.guid,
         steer_axis: w.steer_axis,
         gas: pedal(w.gas),
         brake: pedal(w.brake),
-        paddles: None,
+        paddles,
     })
 }
 

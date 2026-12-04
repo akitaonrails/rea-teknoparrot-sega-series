@@ -53,6 +53,8 @@ pub struct Prepared {
     /// The launcher's data folder (runtimes, windowsarcadeloader's prefix):
     /// the game writes there, even when a library folder holds it.
     pub data: PathBuf,
+    /// Bundled Linux helper binaries (`components/bin`, e.g. `cabextract`).
+    pub components_bin: PathBuf,
     /// Where Flycast's Windows build sends its log ([`Places::log_port`]).
     pub log: Option<UdpSocket>,
 }
@@ -244,6 +246,7 @@ pub fn prepare(
         plan,
         runtime: rt,
         data: paths.data.clone(),
+        components_bin: paths.components.join("bin"),
         log,
     })
 }
@@ -388,6 +391,15 @@ fn say(log: &Log, line: &str) {
     }
 }
 
+/// Prepends `dir` ahead of `current` in a `PATH` environment string.
+fn prepend_path(dir: &Path, current: Option<&std::ffi::OsStr>) -> Option<std::ffi::OsString> {
+    let mut paths = vec![dir.to_path_buf()];
+    if let Some(cur) = current.filter(|c| !c.is_empty()) {
+        paths.extend(std::env::split_paths(cur));
+    }
+    std::env::join_paths(paths).ok()
+}
+
 /// One start of the game; whether its boot hung.
 fn run_once(
     p: &Prepared,
@@ -408,6 +420,19 @@ fn run_once(
         } else {
             Stdio::null()
         });
+    if Host::current() == Host::Linux && p.components_bin.is_dir() {
+        let base = p
+            .plan
+            .game
+            .env
+            .iter()
+            .find(|(k, _)| k == "PATH")
+            .map(|(_, v)| std::ffi::OsString::from(v))
+            .or_else(|| std::env::var_os("PATH"));
+        if let Some(joined) = prepend_path(&p.components_bin, base.as_deref()) {
+            cmd.env("PATH", joined);
+        }
+    }
     say(log, &format!("# {}", argv.join(" ")));
     let tag = Tag::new(TAG, p.runtime.to_string_lossy());
     #[cfg(windows)]
@@ -1027,5 +1052,24 @@ mod tests {
             stale_subst_target(r"\??\C:\Users\p\AppData\Local\rea-sega-other\Y", data),
             None
         );
+    }
+
+    #[test]
+    fn prepend_path_puts_bundled_components_bin_first() {
+        let bin = Path::new("/pkg/components/bin");
+        let existing = std::env::join_paths(["/usr/local/bin", "/usr/bin"]).unwrap();
+        let joined = prepend_path(bin, Some(&existing)).unwrap();
+        let split: Vec<PathBuf> = std::env::split_paths(&joined).collect();
+        assert_eq!(
+            split,
+            [
+                PathBuf::from("/pkg/components/bin"),
+                PathBuf::from("/usr/local/bin"),
+                PathBuf::from("/usr/bin"),
+            ]
+        );
+        let only = prepend_path(bin, None).unwrap();
+        let split_only: Vec<PathBuf> = std::env::split_paths(&only).collect();
+        assert_eq!(split_only, [PathBuf::from("/pkg/components/bin")]);
     }
 }

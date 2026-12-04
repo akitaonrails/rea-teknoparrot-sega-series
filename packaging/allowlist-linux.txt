@@ -13,6 +13,7 @@ components/wal/payloads/*
 components/wal/systemprofiles/*
 components/runner/*
 components/winetricks x
+components/bin/cabextract x
 components/lindbergh/lindbergh x
 components/lindbergh/lindbergh.so
 components/lindbergh/lib*.so*

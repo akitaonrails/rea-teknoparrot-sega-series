@@ -18,6 +18,10 @@ components/runner
 winetricks (LGPL-2.1), Linux package only: components/winetricks
   https://github.com/Winetricks/winetricks/tree/20260125 (unmodified)
 
+cabextract 1.11 (GPL-3.0), Linux package only: components/bin/cabextract
+  https://www.cabextract.org.uk/cabextract-1.11.tar.gz (built from source,
+  unmodified; its licence is licenses/cabextract-LICENSE.txt)
+
 SDL 2 (zlib)
   https://github.com/libsdl-org/SDL (release 2.32.10 on Windows; Debian
   bookworm's libsdl2 on Linux)

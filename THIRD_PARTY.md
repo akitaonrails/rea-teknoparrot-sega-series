@@ -18,6 +18,7 @@ read-only.
 | [GE-Proton](https://github.com/GloriousEggroll/proton-ge-custom) 11-16 | The Wine windowsarcadeloader runs the Windows games with (the runner it is tested on) | BSD-3-Clause / LGPL (Wine) and others, see its `LICENSE` | inside the Linux package (downloaded at build time, checked by SHA-256) | `GE-Proton11-16-x86_64.tar.gz` sha256 `dc417e33fe61216e69bae03bea13cc0dba6296909c4ebfd8b165ce62f01cdf6d` |
 | Microsoft DirectX XACT / XAudio2 runtime | Installed into the launcher's Wine prefix by winetricks (`xact`): SEGA Racing Classic's sound thread crashes on Wine's own XAudio2 | Microsoft DirectX End-User Runtime redistributable (its EULA allows redistribution with an application) | `directx_Jun2010_redist.exe` inside the Linux package (`components/directx/directx9/`), handed to winetricks through `W_CACHE`, so the first start needs no download | winetricks' own mirror and digest: sha256 `8746ee1a84a083a90e37899d71d50d5c7c015e69688a466aa80447f011780c0d` (Microsoft's current download is re-signed, and winetricks refuses it) |
 | [winetricks](https://github.com/Winetricks/winetricks) | Installs the XACT runtime into the Wine prefix (windowsarcadeloader runs it) | LGPL-2.1 | inside the Linux package | tag `20260125`, sha256 `431f82fc74000e6c864409f1d8fb495d696c03928808e3e8acffc45179312a7b` |
+| [cabextract](https://www.cabextract.org.uk/) 1.11 (Stuart Caie) | Unpacks `directx_Jun2010_redist.exe` for `winetricks xact` on SteamOS / Linux systems that do not preinstall `cabextract` (#5) | GPL-3.0 (`licenses/cabextract-LICENSE.txt`) | built from source into `components/bin/cabextract` inside the Linux package | `cabextract-1.11.tar.gz` sha256 `b5546db1155e4c718ff3d4b278573604f30dd64c3c5bfd4657cd089b823a3ac6` |
 | SDL 2.32.10 (MinGW) | The Windows launcher's pads and wheels | zlib | `SDL2.dll` inside the Windows package | `sdk/packaging/sdl2.pins` (the SDK's pin) |
 | gamescope, bubblewrap | Full-screen display, scaling (FSR/NIS); the library bound read-only around every game | BSD-2-Clause, LGPL-2.0 | the player's system | — |
 
@@ -48,5 +49,5 @@ read-only.
 
 aderumier (windowsarcadeloader), the Lindbergh Development Team
 (lindbergh-loader), the Cxbx-Reloaded team, GloriousEggroll (GE-Proton),
-Boomslangnz (FFBArcadePlugin, for showing how these cabinets' force feedback
-works) and teknogods.
+Stuart Caie (cabextract), Boomslangnz (FFBArcadePlugin, for showing how these
+cabinets' force feedback works) and teknogods.

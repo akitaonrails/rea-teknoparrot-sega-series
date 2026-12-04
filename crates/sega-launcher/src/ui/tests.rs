@@ -23,6 +23,7 @@ use super::*;
 #[derive(Default)]
 pub(crate) struct Fake {
     pub snapshot: Option<Snapshot>,
+    pub wheel_state: Option<(WheelProfile<Button>, WheelLiveDevices)>,
     pub session: Option<Session>,
 }
 
@@ -352,7 +353,7 @@ fn the_controls_page_shows_the_pad_layout_and_the_live_controls() {
     snap.controls.steer = -0.5;
     snap.controls.buttons = Button::View.bit();
     let bindings = Bindings::new(sega_core::input::default_pad_map());
-    let v = controls_view(&snap, &bindings);
+    let v = controls_view(&snap, &bindings, None);
     assert_eq!(v.devices[0].name, "Test Wheel");
     assert!(
         v.layout.contains(&("View change".into(), "Y".into())),
@@ -669,4 +670,56 @@ fn the_controls_page_tests_the_pad_and_saves_a_changed_button() {
     assert!(text.contains("pad_accel = b"), "{text}");
     let next = crate::input::bindings(&paths, |w| panic!("{w}"));
     assert_eq!(next.layout()[1], ("Gas".to_string(), "B".to_string()));
+}
+
+#[test]
+fn the_controls_page_remaps_wheel_axes_and_high_buttons() {
+    use rea_launcher::wheel::{DeviceId, DeviceState, wizard};
+    let t = tempfile::tempdir().unwrap();
+    let mut h = hub(t.path(), SIZE_720, true);
+    let wheel_id = DeviceId {
+        name: "MOZA R3 Racing Wheel".into(),
+        vid: 0x346e,
+        pid: 0x0005,
+        guid: "030000006e3400000500000011010000".into(),
+    };
+    let resting = DeviceState {
+        axes: vec![0, 0, -32768, 32767],
+        buttons: vec![false; 127],
+    };
+    let profile = WheelProfile::guess(
+        wheel_id.clone(),
+        &resting,
+        Some((Button::GearUp, Button::GearDown)),
+    );
+    h.state_mut().backend_mut().fake.snapshot = Some(Snapshot {
+        devices: vec![DeviceInfo {
+            name: "MOZA R3 Racing Wheel".into(),
+            kind: Kind::Wheel,
+            haptic: true,
+        }],
+        driver: Some(0),
+        ..Snapshot::default()
+    });
+    h.state_mut().backend_mut().fake.wheel_state = Some((profile, vec![(wheel_id, resting)]));
+    open_tab(&mut h, Tab::Controls);
+    assert!(says(&h, "Steer: AXIS 1. Change"));
+
+    click_button(&mut h, "Shift up: BUTTON 14. Change");
+    h.run_steps((wizard::WARM_UP_TICKS as usize) + 2);
+    h.state_mut()
+        .backend_mut()
+        .fake
+        .wheel_state
+        .as_mut()
+        .unwrap()
+        .1[0]
+        .1
+        .buttons[126] = true;
+    h.run_steps(2);
+    assert!(says(&h, "Shift up: BUTTON 127. Saved."));
+
+    let paths = paths_in(t.path());
+    let ini = std::fs::read_to_string(paths.wheel_file()).unwrap();
+    assert!(WheelProfile::<Button>::from_cfg(&ini).is_some(), "{ini}");
 }

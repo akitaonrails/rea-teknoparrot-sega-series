@@ -6,6 +6,23 @@ All notable changes to this launcher. The format follows
 
 ## Unreleased
 
+### Added
+
+- Racing wheels (`rea-launcher-sdk v0.12.10`): when a racing wheel drives the
+  car, the Controls tab now shows its live wheel layout (`Steer`, `Gas`,
+  `Brake`, and every cabinet button) with interactive remapping across all 128
+  SDL / `DIJOYSTATE2` buttons, steering and pedal axes, and separate USB pedal
+  sets or button boxes (`Source::Aux`), saving to `wheel.ini` and forwarding
+  remapped paddle buttons to `lindbergh-loader` for OutRun 2 SP SDX.
+
+### Fixed
+
+- Linux / SteamOS: bundled `cabextract 1.11` inside the Linux package
+  (`components/bin/cabextract`) and prepended it to session `PATH` so
+  `winetricks xact` succeeds on SteamOS and Steam Machine without requiring a
+  system `cabextract` package
+  ([#5](https://github.com/akitaonrails/rea-teknoparrot-sega-series/issues/5)).
+
 ## 0.7.7 - 2026-12-04
 
 ### Fixed

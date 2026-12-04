@@ -10,6 +10,8 @@
 #   runner/     GE-Proton 11-16
 # (every download: packaging/components.pins, fetched and checked by sdk/packaging/pins.sh)
 #   winetricks  pinned, checked by SHA-256 (windowsarcadeloader installs native XAudio with it)
+#   bin/        cabextract 1.11 (GPL-3.0), so winetricks' xact verb works on SteamOS / Linux
+#               without a host cabextract package (#5)
 #   directx/    Microsoft's DirectX June 2010 redistributable, checked by SHA-256: winetricks'
 #               xact verb reads it from here (W_CACHE), so the first start needs no download
 #   flycast/    Flycast 2.7 (GPL-2.0), its official Linux AppImage unpacked (usr/: the program
@@ -17,12 +19,12 @@
 #   flycast-win/ Flycast 2.7's official Windows build (one flycast.exe), checked by SHA-256,
 #               with its licence: the Windows package's components/flycast
 #   art/        the window's original illustrations (the Barlow typefaces are in the program)
-# usage: scripts/build-components.sh <components dir> [lindbergh|wal|runner|winetricks|directx|flycast|flycast-win|assets ...]
+# usage: scripts/build-components.sh <components dir> [lindbergh|wal|runner|winetricks|cabextract|directx|flycast|flycast-win|assets ...]
 # LAUNCHER_FEATURES: passed to windowsarcadeloader's build (packages: sdl3/build-from-source-static)
 set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
 out=$(mkdir -p "$1" && cd "$1" && pwd); shift
-parts=${*:-lindbergh wal runner winetricks directx flycast flycast-win xemu xemu-win assets}
+parts=${*:-lindbergh wal runner winetricks cabextract directx flycast flycast-win xemu xemu-win assets}
 work="$out/.build"; mkdir -p "$work"
 
 LINDBERGH_REPO=https://github.com/lindbergh-loader/lindbergh-loader
@@ -96,6 +98,17 @@ runner)
 winetricks)
   f=$(fetch winetricks "$work")
   install -m 755 "$f" "$out/winetricks"
+  ;;
+cabextract)
+  if [ ! -x "$out/bin/cabextract" ]; then
+    f=$(fetch cabextract "$work")
+    rm -rf "$work/cabextract-1.11"
+    tar -xzf "$f" -C "$work"
+    (cd "$work/cabextract-1.11" && ./configure --quiet && make -s -j"$(nproc 2>/dev/null || echo 2)")
+    mkdir -p "$out/bin"
+    install -m 755 "$work/cabextract-1.11/cabextract" "$out/bin/cabextract"
+    cp "$work/cabextract-1.11/COPYING" "$out/bin/cabextract-LICENSE.txt"
+  fi
   ;;
 directx)
   f=$(fetch directx "$work")

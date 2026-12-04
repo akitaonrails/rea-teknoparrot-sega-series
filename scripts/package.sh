@@ -48,7 +48,7 @@ if [ "$os" = linux ]; then
 	bin=$root/dist/linux
 	[ -f "$bin/sega-launcher" ] || die "missing $bin/sega-launcher - build it first"
 	[ -f "$bin/lib/libSDL2-2.0.so.0" ] || die "missing $bin/lib/libSDL2-2.0.so.0"
-	"$root/scripts/build-components.sh" "$comps" lindbergh wal runner winetricks directx flycast xemu assets
+	"$root/scripts/build-components.sh" "$comps" lindbergh wal runner winetricks cabextract directx flycast xemu assets
 	install -m 755 "$bin/sega-launcher" "$out/sega-launcher"
 	cp "$root/packaging/appimage/sega-launcher.png" "$out/sega-launcher.png"
 	cp "$root/packaging/appimage/sega-launcher.desktop" "$out/sega-launcher.desktop"
@@ -58,6 +58,9 @@ if [ "$os" = linux ]; then
 	copy_wal arcade-launcher
 	cp -r "$comps/runner" "$out/components/runner"
 	install -m 755 "$comps/winetricks" "$out/components/winetricks"
+	mkdir -p "$out/components/bin"
+	install -m 755 "$comps/bin/cabextract" "$out/components/bin/cabextract"
+	cp "$comps/bin/cabextract-LICENSE.txt" "$out/licenses/cabextract-LICENSE.txt"
 	cp -r "$comps/lindbergh" "$out/components/lindbergh"
 	mv "$out/components/lindbergh/LICENSE.md" "$out/licenses/lindbergh-loader-LICENSE.md"
 	mv "$out/components/lindbergh/notices" "$out/licenses/lindbergh-libraries"

@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   ci:
-    uses: akitaonrails/rea-launcher-sdk/.github/workflows/launcher-ci.yml@v0.12.7
+    uses: akitaonrails/rea-launcher-sdk/.github/workflows/launcher-ci.yml@v0.12.10
     with:
       concurrency-key: linux
       rust-target: ""
@@ -150,6 +150,7 @@ jobs:
           unzip -l SegaRacingLauncher-*-windows-x86_64.zip | grep -v -e "/systemprofiles/" -e "/payloads/"
           tar -tzf SegaRacingLauncher-*-linux-x86_64.tar.gz | grep -v "/components/runner/" | sort
           tar -tzf SegaRacingLauncher-*-linux-x86_64.tar.gz | grep -q "components/lindbergh/lindbergh.so"
+          tar -tzf SegaRacingLauncher-*-linux-x86_64.tar.gz | grep -q "components/bin/cabextract"
           tar -tzf SegaRacingLauncher-*-linux-x86_64.tar.gz | grep -q "components/directx/directx9/directx_Jun2010_redist.exe"
           tar -tzf SegaRacingLauncher-*-linux-x86_64.tar.gz | grep -q "components/flycast/usr/bin/flycast"
           tar -tzf SegaRacingLauncher-*-linux-x86_64.tar.gz | grep -q "components/xemu/usr/bin/xemu"
@@ -174,7 +175,7 @@ jobs:
       contents: write
       id-token: write
       attestations: write
-    uses: akitaonrails/rea-launcher-sdk/.github/workflows/launcher-release.yml@v0.12.7
+    uses: akitaonrails/rea-launcher-sdk/.github/workflows/launcher-release.yml@v0.12.10
     with:
       package: sega-launcher
       artifact-pattern: SegaRacingLauncher-*
