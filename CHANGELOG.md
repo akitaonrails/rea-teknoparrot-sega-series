@@ -6,6 +6,8 @@ All notable changes to this launcher. The format follows
 
 ## Unreleased
 
+## 0.7.7 - 2026-12-04
+
 ### Fixed
 
 - Windows / RingEdge: hardened `wal_ringedge` (`patches/wal/0007`) with
