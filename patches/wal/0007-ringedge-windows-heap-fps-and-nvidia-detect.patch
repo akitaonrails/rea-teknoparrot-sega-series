@@ -1,0 +1,761 @@
+diff --git a/crates/payload-ringedge/src/cg.rs b/crates/payload-ringedge/src/cg.rs
+index 0216e78..c90d37b 100644
+--- a/crates/payload-ringedge/src/cg.rs
++++ b/crates/payload-ringedge/src/cg.rs
+@@ -46,26 +46,152 @@ type CreateFileW = unsafe extern "system" fn(*const u16, u32, u32, *mut c_void,
+ const ARBVP1: i32 = 6150;
+ const ARBFP1: i32 = 7000;
+ 
++/// Whether a Win32 `DISPLAY_DEVICEW` adapter (`DeviceID`, `DeviceString`) is an NVIDIA GPU
++/// (PCI vendor `0x10de`).
++fn is_nvidia_adapter(device_id: &str, device_string: &str) -> bool {
++    let id = device_id.to_ascii_lowercase();
++    let name = device_string.to_ascii_lowercase();
++    id.contains("ven_10de") || name.contains("nvidia")
++}
++
++/// Native Windows GPU vendor check when Linux's `/sys/class/drm` is absent (`Z:\sys\class\drm`
++/// exists only under Wine). Active display adapters are checked first so a disabled secondary
++/// adapter cannot mask the active renderer.
++fn windows_nvidia() -> bool {
++    use windows_sys::Win32::Graphics::Gdi::{
++        DISPLAY_DEVICE_ACTIVE, DISPLAY_DEVICEW, EnumDisplayDevicesW,
++    };
++    let mut any_active = false;
++    let mut active_nvidia = false;
++    let mut any_nvidia = false;
++    for index in 0..32u32 {
++        let mut dev: DISPLAY_DEVICEW = unsafe { std::mem::zeroed() };
++        dev.cb = size_of::<DISPLAY_DEVICEW>() as u32;
++        if unsafe { EnumDisplayDevicesW(std::ptr::null(), index, &mut dev, 0) } == 0 {
++            break;
++        }
++        let wide_trimmed = |buf: &[u16]| {
++            let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
++            String::from_utf16_lossy(&buf[..end])
++        };
++        let id = wide_trimmed(&dev.DeviceID);
++        let name = wide_trimmed(&dev.DeviceString);
++        let nv = is_nvidia_adapter(&id, &name);
++        if dev.StateFlags & DISPLAY_DEVICE_ACTIVE != 0 {
++            any_active = true;
++            active_nvidia |= nv;
++        }
++        any_nvidia |= nv;
++    }
++    if any_active { active_nvidia } else { any_nvidia }
++}
++
+ /// An NVIDIA GPU on the machine (PCI vendor 0x10de).
+ fn nvidia() -> bool {
+-    let Ok(dir) = std::fs::read_dir("Z:\\sys\\class\\drm") else { return false };
+-    dir.flatten().any(|e| std::fs::read_to_string(e.path().join("device").join("vendor")).is_ok_and(|v| v.trim() == "0x10de"))
++    if let Ok(dir) = std::fs::read_dir("Z:\\sys\\class\\drm") {
++        return dir.flatten().any(|e| {
++            std::fs::read_to_string(e.path().join("device").join("vendor"))
++                .is_ok_and(|v| v.trim() == "0x10de")
++        });
++    }
++    windows_nvidia()
++}
++
++/// Parses `WAL_RINGEDGE_MAX_FPS` (`<= 0` or invalid disables limiting) into a frame period.
++fn parse_frame_period(raw: &str) -> Option<std::time::Duration> {
++    let fps: f64 = raw.trim().parse().ok()?;
++    if !fps.is_finite() || fps <= 0.0 {
++        return None;
++    }
++    Some(std::time::Duration::from_secs_f64(1.0 / fps))
++}
++
++/// Advances the frame pacer from `now` by `period`, returning how long to wait before swapping.
++/// Stalls longer than a frame reset the schedule instead of bursting uncapped catch-up frames.
++fn advance_frame_deadline(
++    next: &mut Option<std::time::Instant>,
++    now: std::time::Instant,
++    period: std::time::Duration,
++) -> std::time::Duration {
++    match *next {
++        None => {
++            *next = Some(now + period);
++            std::time::Duration::ZERO
++        }
++        Some(target) if now < target => {
++            let wait = target - now;
++            *next = Some(target + period);
++            wait
++        }
++        Some(_) => {
++            *next = Some(now + period);
++            std::time::Duration::ZERO
++        }
++    }
++}
++
++/// Requests 1 ms timer resolution on Windows (`winmm.dll!timeBeginPeriod(1)`) so `thread::sleep`
++/// inside the 60 Hz frame pacer does not round up to Windows' default 15.6 ms tick.
++fn enable_high_res_timer() {
++    unsafe {
++        use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryA};
++        let winmm = LoadLibraryA(c"winmm.dll".as_ptr().cast());
++        if !winmm.is_null()
++            && let Some(f) = GetProcAddress(winmm, c"timeBeginPeriod".as_ptr().cast())
++        {
++            let begin: unsafe extern "system" fn(u32) -> u32 = std::mem::transmute(f);
++            begin(1);
++        }
++    }
+ }
+ 
+-/// `WAL_RINGEDGE_GL_SHOT=<seconds>` (debugging): the back buffer before each swap, every
+-/// `<seconds>`, as `glshot-NNNN.bmp` in the run directory (no screen capture of OpenGL games
+-/// under Wayland).
++/// `WAL_RINGEDGE_GL_SHOT=<seconds>` (debugging), `WAL_RINGEDGE_GL_SCALE`, and
++/// `WAL_RINGEDGE_MAX_FPS`: hooks `wglSwapBuffers` (with an IAT fallback on `gdi32.dll!SwapBuffers`
++/// and `opengl32.dll!wglSwapBuffers` when an overlay or security software blocks hot-patching).
+ fn gl_shots() {
+-    let shots = std::env::var("WAL_RINGEDGE_GL_SHOT").ok().and_then(|v| v.trim().parse::<f64>().ok());
+-    // the swaps also scale the picture (WAL_RINGEDGE_GL_SCALE)
++    let shots = std::env::var("WAL_RINGEDGE_GL_SHOT")
++        .ok()
++        .and_then(|v| v.trim().parse::<f64>().ok());
++    // the swaps also scale the picture (WAL_RINGEDGE_GL_SCALE) and pace frames (WAL_RINGEDGE_MAX_FPS)
+     let scale = crate::glscale::init();
+-    if shots.is_none() && !scale {
++    let frame_period = std::env::var("WAL_RINGEDGE_MAX_FPS")
++        .ok()
++        .and_then(|v| parse_frame_period(&v));
++    if let Some(period) = frame_period {
++        FRAME_NS.store(period.as_nanos().min(usize::MAX as u128) as usize, Ordering::Relaxed);
++        enable_high_res_timer();
++        log!("cg: frame limit {:.2} fps", 1.0 / period.as_secs_f64());
++    }
++    if shots.is_none() && !scale && frame_period.is_none() {
+         return;
+     }
+-    let _ = unsafe { windows_sys::Win32::System::LibraryLoader::LoadLibraryA(c"opengl32.dll".as_ptr().cast()) };
+-    match unsafe { hotpatch(c"opengl32.dll", c"wglSwapBuffers", swap_buffers as *const () as usize) } {
+-        Some(o) => ORIG_SWAP.store(o, Ordering::Relaxed),
+-        None => log!("cg: opengl32.dll!wglSwapBuffers not hot patchable"),
++    let _ = unsafe {
++        windows_sys::Win32::System::LibraryLoader::LoadLibraryA(c"opengl32.dll".as_ptr().cast())
++    };
++    if !unsafe {
++        hotpatch(
++            c"opengl32.dll",
++            c"wglSwapBuffers",
++            swap_buffers as *const () as usize,
++            &ORIG_SWAP,
++        )
++    } {
++        let mut iat_hooked = false;
++        if let Some(o) =
++            unsafe { iat::hook("gdi32.dll", "SwapBuffers", swap_buffers_gdi as *const () as usize) }
++        {
++            ORIG_SWAP_GDI.store(o, Ordering::Release);
++            iat_hooked = true;
++        }
++        if let Some(o) =
++            unsafe { iat::hook("opengl32.dll", "wglSwapBuffers", swap_buffers as *const () as usize) }
++        {
++            ORIG_SWAP.store(o, Ordering::Release);
++            iat_hooked = true;
++        }
++        log!(
++            "cg: opengl32.dll!wglSwapBuffers not hot patchable (iat_fallback={iat_hooked})"
++        );
+     }
+     let Some(secs) = shots else { return };
+     SHOT_MS.store((secs * 1000.0).max(1.0) as usize, Ordering::Relaxed);
+@@ -287,29 +413,74 @@ fn program_error(text: *const u8, len: i32) {
+ static DUMP_PROGRAMS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+ static FIX: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+ static SHOT_MS: AtomicUsize = AtomicUsize::new(0);
++static FRAME_NS: AtomicUsize = AtomicUsize::new(0);
+ static ORIG_SWAP: AtomicUsize = AtomicUsize::new(0);
++static ORIG_SWAP_GDI: AtomicUsize = AtomicUsize::new(0);
+ 
+-unsafe extern "system" fn swap_buffers(hdc: *mut c_void) -> i32 {
++fn pace_frame() {
++    let ns = FRAME_NS.load(Ordering::Relaxed);
++    if ns == 0 {
++        return;
++    }
++    static NEXT: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
++    let period = std::time::Duration::from_nanos(ns as u64);
++    let now = std::time::Instant::now();
++    let wait = {
++        let mut next = NEXT.lock().unwrap();
++        advance_frame_deadline(&mut next, now, period)
++    };
++    if wait.is_zero() {
++        return;
++    }
++    let deadline = now + wait;
++    let spin_margin = std::time::Duration::from_millis(2);
++    if wait > spin_margin {
++        std::thread::sleep(wait - spin_margin);
++    }
++    while std::time::Instant::now() < deadline {
++        std::hint::spin_loop();
++    }
++}
++
++unsafe fn before_swap(hdc: *mut c_void) {
++    thread_local!(static IN_SWAP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
++    if IN_SWAP.with(|b| b.replace(true)) {
++        return;
++    }
+     unsafe { crate::glscale::present(hdc) };
+-    if SHOT_MS.load(Ordering::Relaxed) == 0 {
+-        let orig: unsafe extern "system" fn(*mut c_void) -> i32 = unsafe { std::mem::transmute(ORIG_SWAP.load(Ordering::Relaxed)) };
+-        return unsafe { orig(hdc) };
+-    }
+-    static LAST: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+-    static COUNT: AtomicUsize = AtomicUsize::new(0);
+-    let due = {
+-        let mut last = LAST.lock().unwrap();
+-        let now = std::time::Instant::now();
+-        let due = last.is_none_or(|l| now.duration_since(l).as_millis() as usize >= SHOT_MS.load(Ordering::Relaxed));
++    if SHOT_MS.load(Ordering::Relaxed) != 0 {
++        static LAST: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
++        static COUNT: AtomicUsize = AtomicUsize::new(0);
++        let due = {
++            let mut last = LAST.lock().unwrap();
++            let now = std::time::Instant::now();
++            let due = last.is_none_or(|l| {
++                now.duration_since(l).as_millis() as usize >= SHOT_MS.load(Ordering::Relaxed)
++            });
++            if due {
++                *last = Some(now);
++            }
++            due
++        };
+         if due {
+-            *last = Some(now);
++            unsafe { gl_shot(hdc, COUNT.fetch_add(1, Ordering::Relaxed)) };
+         }
+-        due
+-    };
+-    if due {
+-        unsafe { gl_shot(hdc, COUNT.fetch_add(1, Ordering::Relaxed)) };
+     }
+-    let orig: unsafe extern "system" fn(*mut c_void) -> i32 = unsafe { std::mem::transmute(ORIG_SWAP.load(Ordering::Relaxed)) };
++    pace_frame();
++    IN_SWAP.with(|b| b.set(false));
++}
++
++unsafe extern "system" fn swap_buffers(hdc: *mut c_void) -> i32 {
++    unsafe { before_swap(hdc) };
++    let orig: unsafe extern "system" fn(*mut c_void) -> i32 =
++        unsafe { std::mem::transmute(ORIG_SWAP.load(Ordering::Acquire)) };
++    unsafe { orig(hdc) }
++}
++
++unsafe extern "system" fn swap_buffers_gdi(hdc: *mut c_void) -> i32 {
++    unsafe { before_swap(hdc) };
++    let orig: unsafe extern "system" fn(*mut c_void) -> i32 =
++        unsafe { std::mem::transmute(ORIG_SWAP_GDI.load(Ordering::Acquire)) };
+     unsafe { orig(hdc) }
+ }
+ 
+@@ -382,9 +553,8 @@ pub(crate) fn init() {
+             (c"CreateFileW", create_file_w as *const () as usize, &ORIG_CREATE_W),
+             (c"GetFileAttributesExW", get_file_attributes_ex_w as *const () as usize, &ORIG_ATTRIBUTES),
+         ] {
+-            match unsafe { hotpatch(c"kernelbase.dll", name, hook) } {
+-                Some(o) => orig.store(o, Ordering::Relaxed),
+-                None => log!("cg: kernelbase.dll!{} not hot patchable", name.to_string_lossy()),
++            if !unsafe { hotpatch(c"kernelbase.dll", name, hook, orig) } {
++                log!("cg: kernelbase.dll!{} not hot patchable", name.to_string_lossy());
+             }
+         }
+     }
+@@ -423,25 +593,27 @@ unsafe fn nv40_profiles() {
+ 
+ /// Hot patch of `module!name` (`mov edi,edi` or a 2 byte nop after 5 padding bytes, as Wine
+ /// builds its exports): a jump to `hook` in the padding, a short jump to it at the entry.
+-/// Returns the function past its 2 byte prologue (the original).
+-pub(crate) unsafe fn hotpatch(module: &CStr, name: &CStr, hook: usize) -> Option<usize> {
++/// `orig` receives the function past its 2 byte prologue (the original) before the hook is
++/// live ([`crate::hotpatch::install`]). False when the function is not hot patchable.
++pub(crate) unsafe fn hotpatch(module: &CStr, name: &CStr, hook: usize, orig: &AtomicUsize) -> bool {
+     use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
+     use windows_sys::Win32::System::Memory::{PAGE_EXECUTE_READWRITE, VirtualProtect};
+-    let f = unsafe { GetProcAddress(GetModuleHandleA(module.as_ptr().cast()), name.as_ptr().cast()) }? as usize;
+-    let code = unsafe { std::slice::from_raw_parts((f - 5) as *const u8, 7) };
+-    if !code[..5].iter().all(|&b| b == 0xCC || b == 0x90) || !(code[5..] == [0x8B, 0xFF] || code[5..] == [0x66, 0x90]) {
+-        return None;
++    let Some(f) = (unsafe { GetProcAddress(GetModuleHandleA(module.as_ptr().cast()), name.as_ptr().cast()) }) else { return false };
++    let f = f as usize;
++    let code: [u8; 7] = unsafe { std::ptr::read_unaligned((f - 5) as *const [u8; 7]) };
++    if !crate::hotpatch::patchable(&code) {
++        return false;
+     }
+     let mut old = 0;
+     unsafe {
+         VirtualProtect((f - 5) as *const _, 7, PAGE_EXECUTE_READWRITE, &mut old);
+-        *((f - 5) as *mut u8) = 0xE9;
+-        std::ptr::write_unaligned((f - 4) as *mut i32, hook.wrapping_sub(f) as i32);
+-        // jmp $-5, written last: one 2 byte store
+-        std::ptr::write_unaligned(f as *mut u16, 0xF9EB);
++        crate::hotpatch::install(f, &code, hook, orig, &mut |at, bytes| match *bytes {
++            [a, b] => std::ptr::write_unaligned(at as *mut u16, u16::from_le_bytes([a, b])),
++            _ => std::ptr::copy_nonoverlapping(bytes.as_ptr(), at as *mut u8, bytes.len()),
++        });
+         VirtualProtect((f - 5) as *const _, 7, old, &mut old);
+     }
+-    Some(f + 2)
++    true
+ }
+ 
+ fn cg_proc(name: &CStr) -> Option<unsafe extern "system" fn() -> isize> {
+@@ -791,3 +963,55 @@ unsafe extern "system" fn create_file_w(name: *const u16, a: u32, s: u32, sa: *m
+     }
+     unsafe { orig(name, a, s, sa, d, f, t) }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use std::time::{Duration, Instant};
++
++    #[test]
++    fn detects_nvidia_adapter_by_pci_vendor_or_name() {
++        assert!(is_nvidia_adapter(
++            "PCI\\VEN_10DE&DEV_2206&SUBSYS_38921462&REV_A1",
++            "Microsoft Basic Display Adapter"
++        ));
++        assert!(is_nvidia_adapter("", "NVIDIA GeForce RTX 3080"));
++        assert!(!is_nvidia_adapter(
++            "PCI\\VEN_1002&DEV_744C",
++            "AMD Radeon RX 7900 XTX"
++        ));
++    }
++
++    #[test]
++    fn parses_positive_finite_max_fps_only() {
++        let p = parse_frame_period(" 60 ").unwrap();
++        assert!((p.as_secs_f64() - 1.0 / 60.0).abs() < 1e-6);
++        assert!(parse_frame_period("0").is_none());
++        assert!(parse_frame_period("-60").is_none());
++        assert!(parse_frame_period("off").is_none());
++        assert!(parse_frame_period("NaN").is_none());
++        assert!(parse_frame_period("inf").is_none());
++    }
++
++    #[test]
++    fn frame_deadline_paces_fast_frames_and_resets_after_stalls() {
++        let t0 = Instant::now();
++        let period = Duration::from_millis(16);
++        let mut next = None;
++
++        // First swap presents immediately and schedules t0 + 16ms.
++        assert_eq!(advance_frame_deadline(&mut next, t0, period), Duration::ZERO);
++        // Fast frame 4ms later waits the remaining 12ms and advances to t0 + 32ms.
++        assert_eq!(
++            advance_frame_deadline(&mut next, t0 + Duration::from_millis(4), period),
++            Duration::from_millis(12)
++        );
++        // After a 250ms stall (Alt+Tab or stage load), no burst catch-up occurs.
++        let after_stall = t0 + Duration::from_millis(250);
++        assert_eq!(
++            advance_frame_deadline(&mut next, after_stall, period),
++            Duration::ZERO
++        );
++        assert_eq!(next, Some(after_stall + period));
++    }
++}
+diff --git a/crates/payload-ringedge/src/hotpatch.rs b/crates/payload-ringedge/src/hotpatch.rs
+new file mode 100644
+index 0000000..6205e7e
+--- /dev/null
++++ b/crates/payload-ringedge/src/hotpatch.rs
+@@ -0,0 +1,120 @@
++//! The order of a hot patch's writes ([`crate::cg::hotpatch`]): a jump to the hook in the 5
++//! padding bytes before the function, the original published, then the short jump at its entry
++//! that makes the hook live.
++//!
++//! The original is published before the hook goes live: other threads may call the function
++//! at once. Windows' loader threads allocate heap while the payload starts; a hook installed
++//! first and given its original afterwards sent one of them to address 0 through
++//! `RtlAllocateHeap` (`WAL_RINGEDGE_ZERO_HEAP`, Initial D 8: a crash at start, now and then,
++//! Windows only).
++//!
++//! When another DLL (Comodo `guard32.dll`, an overlay, or an earlier hot patch) already hot
++//! patched the function (`0xE9 <rel32>` in the padding, `0xEB 0xF9` at the entry), [`install`]
++//! chains onto that hook: the entry is briefly restored to `mov edi, edi` while the padding's
++//! jump is replaced, `orig` receives the previous hook's target, and `jmp $-5` goes back last.
++
++use std::sync::atomic::{AtomicUsize, Ordering, fence};
++
++/// Whether the 7 bytes at `f - 5..f + 2` are a fresh hot-patchable prologue (`0xCC`/`0x90`
++/// padding and `mov edi, edi` or 2-byte `nop`) or an existing hot patch (`jmp rel32` in the
++/// padding and `jmp $-5` at the entry) that we can chain onto.
++pub(crate) fn patchable(code: &[u8]) -> bool {
++    if code.len() < 7 {
++        return false;
++    }
++    let fresh = code[..5].iter().all(|&b| b == 0xCC || b == 0x90)
++        && (code[5..7] == [0x8B, 0xFF] || code[5..7] == [0x66, 0x90]);
++    let chained = code[0] == 0xE9 && code[5..7] == [0xEB, 0xF9];
++    fresh || chained
++}
++
++/// Hot patches the function at `f` (`code` is the 7 bytes read from `f - 5..f + 2`) to jump to
++/// `hook`; `orig` receives the previous target (`f + 2`, or the chained hook) before the new
++/// hook is live. `write` stores the bytes at an address (a 2 byte write in one store).
++pub(crate) fn install(
++    f: usize,
++    code: &[u8; 7],
++    hook: usize,
++    orig: &AtomicUsize,
++    write: &mut dyn FnMut(usize, &[u8]),
++) {
++    let previous = if code[0] == 0xE9 && code[5..7] == [0xEB, 0xF9] {
++        let rel = i32::from_le_bytes([code[1], code[2], code[3], code[4]]) as isize;
++        // Disarm the entry's short jump before rewriting the 5-byte jump in the padding so no
++        // concurrent caller executes a half-written `jmp rel32`.
++        write(f, &[0x8B, 0xFF]);
++        fence(Ordering::SeqCst);
++        f.wrapping_add(rel as usize)
++    } else {
++        f + 2
++    };
++    let mut jump = [0xE9, 0, 0, 0, 0];
++    jump[1..].copy_from_slice(&(hook.wrapping_sub(f) as i32).to_le_bytes());
++    write(f - 5, &jump);
++    orig.store(previous, Ordering::Release);
++    // the original visible before the entry's jump
++    fence(Ordering::Release);
++    // jmp $-5, written last: one 2 byte store
++    write(f, &[0xEB, 0xF9]);
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    const FRESH: [u8; 7] = [0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0x8B, 0xFF];
++
++    #[test]
++    fn recognizes_fresh_and_already_hotpatched_prologues() {
++        assert!(patchable(&FRESH));
++        assert!(patchable(&[0x90, 0x90, 0x90, 0x90, 0x90, 0x66, 0x90]));
++        assert!(patchable(&[0xE9, 0x10, 0x20, 0x00, 0x00, 0xEB, 0xF9]));
++        // A direct 5-byte jump written at the entry (`f`) is not hot-patchable.
++        assert!(!patchable(&[0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xE9, 0x10]));
++    }
++
++    #[test]
++    fn the_original_is_set_before_the_hook_goes_live() {
++        let orig = AtomicUsize::new(0);
++        let mut writes = Vec::new();
++        install(0x1000, &FRESH, 0x5000, &orig, &mut |at, bytes| {
++            writes.push((at, bytes.to_vec(), orig.load(Ordering::Acquire)))
++        });
++        // the jump to the hook in the padding (0x5000 - 0x1000), then the entry's short jump
++        assert_eq!(writes[0], (0xFFB, vec![0xE9, 0x00, 0x40, 0x00, 0x00], 0));
++        // when the entry's jump is written, any thread may call the hook: it reads the original
++        assert_eq!(writes[1], (0x1000, vec![0xEB, 0xF9], 0x1002));
++        assert_eq!(writes.len(), 2);
++        assert_eq!(orig.load(Ordering::Acquire), 0x1002);
++    }
++
++    #[test]
++    fn chains_onto_an_existing_hotpatch_without_tearing_the_padding_jump() {
++        // Another DLL (e.g. Comodo guard32.dll) already hot-patched 0x1000 -> 0x3000.
++        let prior = [0xE9, 0x00, 0x20, 0x00, 0x00, 0xEB, 0xF9];
++        let orig = AtomicUsize::new(0);
++        let mut writes = Vec::new();
++        install(0x1000, &prior, 0x5000, &orig, &mut |at, bytes| {
++            writes.push((at, bytes.to_vec(), orig.load(Ordering::Acquire)))
++        });
++        // 1. Disarm entry to `mov edi, edi` before touching `f - 5`.
++        assert_eq!(writes[0], (0x1000, vec![0x8B, 0xFF], 0));
++        // 2. Write our jump into `f - 5`.
++        assert_eq!(writes[1], (0xFFB, vec![0xE9, 0x00, 0x40, 0x00, 0x00], 0));
++        // 3. `orig` holds the prior hook (0x3000) before `jmp $-5` is re-armed.
++        assert_eq!(writes[2], (0x1000, vec![0xEB, 0xF9], 0x3000));
++        assert_eq!(orig.load(Ordering::Acquire), 0x3000);
++    }
++
++    #[test]
++    fn a_hook_below_the_function_jumps_back() {
++        let orig = AtomicUsize::new(0);
++        let mut padding = Vec::new();
++        install(0x7000_0000, &FRESH, 0x1000_0000, &orig, &mut |at, bytes| {
++            if at != 0x7000_0000 {
++                padding = bytes.to_vec();
++            }
++        });
++        assert_eq!(padding, [0xE9, 0x00, 0x00, 0x00, 0xA0]);
++    }
++}
+diff --git a/crates/payload-ringedge/src/lib.rs b/crates/payload-ringedge/src/lib.rs
+index 3dd0b5c..505cf4d 100644
+--- a/crates/payload-ringedge/src/lib.rs
++++ b/crates/payload-ringedge/src/lib.rs
+@@ -26,6 +26,7 @@ mod ffb;
+ mod happy_playground;
+ mod glscale;
+ mod gunman;
++mod hotpatch;
+ mod microtouch;
+ mod mouse;
+ mod nvasm;
+@@ -33,6 +34,7 @@ mod pcp;
+ mod rfid;
+ mod satellite;
+ mod touch;
++mod zero_heap;
+ 
+ use std::ffi::c_void;
+ use std::sync::atomic::Ordering;
+@@ -55,7 +57,7 @@ pub extern "system" fn DllMain(_module: HINSTANCE, reason: u32, _reserved: *mut
+             log!("ringedge: working directory {} ({:?})", dir.trim(), if ok { std::env::current_dir().ok() } else { None });
+         }
+         patches::apply();
+-        zero_heap();
++        zero_heap::init();
+         // WAL_RINGEDGE_OFFLINE=1: the game's network check, ALL.Net and the in-shop network
+         // skipped, with its own patches (WAL_RINGEDGE_OFFLINE_PATCHES, the WAL_PATCHES format)
+         if std::env::var("WAL_RINGEDGE_OFFLINE").is_ok_and(|v| v.trim() == "1")
+@@ -90,26 +92,3 @@ pub extern "system" fn DllMain(_module: HINSTANCE, reason: u32, _reserved: *mut
+     }
+     TRUE
+ }
+-
+-static ORIG_ALLOCATE_HEAP: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+-
+-/// `WAL_RINGEDGE_ZERO_HEAP=1` (debugging): every heap block zeroed (`HEAP_ZERO_MEMORY` added to
+-/// `RtlAllocateHeap`), for games reading fields they never set.
+-fn zero_heap() {
+-    if !std::env::var("WAL_RINGEDGE_ZERO_HEAP").is_ok_and(|v| v.trim() == "1") {
+-        return;
+-    }
+-    match unsafe { cg::hotpatch(c"ntdll.dll", c"RtlAllocateHeap", allocate_heap as *const () as usize) } {
+-        Some(o) => {
+-            ORIG_ALLOCATE_HEAP.store(o, Ordering::Relaxed);
+-            log!("ringedge: heap blocks zeroed");
+-        }
+-        None => log!("ringedge: ntdll.dll!RtlAllocateHeap not hot patchable"),
+-    }
+-}
+-
+-unsafe extern "system" fn allocate_heap(heap: *mut c_void, flags: u32, size: usize) -> *mut c_void {
+-    let orig: unsafe extern "system" fn(*mut c_void, u32, usize) -> *mut c_void = unsafe { std::mem::transmute(ORIG_ALLOCATE_HEAP.load(Ordering::Relaxed)) };
+-    // HEAP_ZERO_MEMORY
+-    unsafe { orig(heap, flags | 0x8, size) }
+-}
+diff --git a/crates/payload-ringedge/src/zero_heap.rs b/crates/payload-ringedge/src/zero_heap.rs
+new file mode 100644
+index 0000000..fa08b8a
+--- /dev/null
++++ b/crates/payload-ringedge/src/zero_heap.rs
+@@ -0,0 +1,205 @@
++//! `WAL_RINGEDGE_ZERO_HEAP=1`: every heap allocation and reallocation zeroed (`HEAP_ZERO_MEMORY`,
++//! `0x08`), for games reading fields they never initialize (Initial D 8 `seqInitWheel` at
++//! `exe+0x7096ce`, reading `[eax+0x34]` from a fresh C++ object).
++//!
++//! Two layers work together:
++//! 1. `ntdll.dll!RtlAllocateHeap` and `RtlReAllocateHeap` hot patched (including chaining onto
++//!    prior hot patches, [`crate::hotpatch`]).
++//! 2. `HeapAlloc` and `HeapReAlloc` IAT-hooked in the game executable and any loaded C runtime
++//!    (`msvcr90.dll`, `msvcrt.dll`, `ucrtbase.dll`, ...). When security software such as Comodo
++//!    `guard32.dll` hooks `RtlAllocateHeap` with a direct 5-byte jump at its entry (making it not
++//!    hot-patchable, issue #29), the IAT hooks still pass `HEAP_ZERO_MEMORY` into every C/C++ and
++//!    Win32 heap allocation.
++
++use std::ffi::{CStr, c_void};
++use std::sync::atomic::{AtomicUsize, Ordering};
++
++use wal_payload_common::{iat, log};
++use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
++
++const HEAP_ZERO_MEMORY: u32 = 0x08;
++
++const HEAP_APIS: [&str; 3] = [
++    "kernel32.dll",
++    "kernelbase.dll",
++    "api-ms-win-core-heap-l1-1-0.dll",
++];
++
++const CRT_MODULES: [&CStr; 7] = [
++    c"msvcr80.dll",
++    c"msvcr90.dll",
++    c"msvcr100.dll",
++    c"msvcr110.dll",
++    c"msvcr120.dll",
++    c"msvcrt.dll",
++    c"ucrtbase.dll",
++];
++
++static ORIG_RTL_ALLOC: AtomicUsize = AtomicUsize::new(0);
++static ORIG_RTL_REALLOC: AtomicUsize = AtomicUsize::new(0);
++static ORIG_HEAP_ALLOC: AtomicUsize = AtomicUsize::new(0);
++static ORIG_HEAP_REALLOC: AtomicUsize = AtomicUsize::new(0);
++
++#[inline]
++fn with_zero_flag(flags: u32) -> u32 {
++    flags | HEAP_ZERO_MEMORY
++}
++
++pub(crate) fn init() {
++    if !std::env::var("WAL_RINGEDGE_ZERO_HEAP").is_ok_and(|v| v.trim() == "1") {
++        return;
++    }
++    let rtl_alloc = unsafe {
++        crate::cg::hotpatch(
++            c"ntdll.dll",
++            c"RtlAllocateHeap",
++            rtl_allocate_heap as *const () as usize,
++            &ORIG_RTL_ALLOC,
++        )
++    };
++    let rtl_realloc = unsafe {
++        crate::cg::hotpatch(
++            c"ntdll.dll",
++            c"RtlReAllocateHeap",
++            rtl_reallocate_heap as *const () as usize,
++            &ORIG_RTL_REALLOC,
++        )
++    };
++    let iat_slots = unsafe { install_iat_hooks() };
++    log!(
++        "ringedge: heap blocks zeroed (RtlAllocateHeap={rtl_alloc}, RtlReAllocateHeap={rtl_realloc}, iat_slots={iat_slots})"
++    );
++}
++
++unsafe fn install_iat_hooks() -> usize {
++    let k32 = unsafe { GetModuleHandleA(c"kernel32.dll".as_ptr().cast()) };
++    if k32.is_null() {
++        return 0;
++    }
++    // Publish the real targets before patching any IAT slot: loader or CRT threads may allocate
++    // immediately after a slot is written.
++    if let Some(f) = unsafe { GetProcAddress(k32, c"HeapAlloc".as_ptr().cast()) } {
++        ORIG_HEAP_ALLOC.store(f as usize, Ordering::Release);
++    }
++    if let Some(f) = unsafe { GetProcAddress(k32, c"HeapReAlloc".as_ptr().cast()) } {
++        ORIG_HEAP_REALLOC.store(f as usize, Ordering::Release);
++    }
++
++    let mut modules = vec![iat::game_module()];
++    for crt in CRT_MODULES {
++        let h = unsafe { GetModuleHandleA(crt.as_ptr().cast()) } as usize;
++        if h != 0 && !modules.contains(&h) {
++            modules.push(h);
++        }
++    }
++
++    let mut count = 0;
++    for base in modules {
++        if base == 0 {
++            continue;
++        }
++        for dll in HEAP_APIS {
++            if ORIG_HEAP_ALLOC.load(Ordering::Acquire) != 0
++                && unsafe { iat::hook_module(base, dll, "HeapAlloc", heap_alloc as *const () as usize) }
++                    .is_some()
++            {
++                count += 1;
++            }
++            if ORIG_HEAP_REALLOC.load(Ordering::Acquire) != 0
++                && unsafe {
++                    iat::hook_module(base, dll, "HeapReAlloc", heap_realloc as *const () as usize)
++                }
++                .is_some()
++            {
++                count += 1;
++            }
++        }
++    }
++    count
++}
++
++unsafe extern "system" fn rtl_allocate_heap(heap: *mut c_void, flags: u32, size: usize) -> *mut c_void {
++    let orig: unsafe extern "system" fn(*mut c_void, u32, usize) -> *mut c_void =
++        unsafe { std::mem::transmute(ORIG_RTL_ALLOC.load(Ordering::Acquire)) };
++    unsafe { orig(heap, with_zero_flag(flags), size) }
++}
++
++unsafe extern "system" fn rtl_reallocate_heap(
++    heap: *mut c_void,
++    flags: u32,
++    ptr: *mut c_void,
++    size: usize,
++) -> *mut c_void {
++    let orig: unsafe extern "system" fn(*mut c_void, u32, *mut c_void, usize) -> *mut c_void =
++        unsafe { std::mem::transmute(ORIG_RTL_REALLOC.load(Ordering::Acquire)) };
++    unsafe { orig(heap, with_zero_flag(flags), ptr, size) }
++}
++
++unsafe extern "system" fn heap_alloc(heap: *mut c_void, flags: u32, size: usize) -> *mut c_void {
++    let orig: unsafe extern "system" fn(*mut c_void, u32, usize) -> *mut c_void =
++        unsafe { std::mem::transmute(ORIG_HEAP_ALLOC.load(Ordering::Acquire)) };
++    unsafe { orig(heap, with_zero_flag(flags), size) }
++}
++
++unsafe extern "system" fn heap_realloc(
++    heap: *mut c_void,
++    flags: u32,
++    ptr: *mut c_void,
++    size: usize,
++) -> *mut c_void {
++    let orig: unsafe extern "system" fn(*mut c_void, u32, *mut c_void, usize) -> *mut c_void =
++        unsafe { std::mem::transmute(ORIG_HEAP_REALLOC.load(Ordering::Acquire)) };
++    unsafe { orig(heap, with_zero_flag(flags), ptr, size) }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn zero_flag_is_added_idempotently() {
++        assert_eq!(with_zero_flag(0), HEAP_ZERO_MEMORY);
++        assert_eq!(with_zero_flag(0x04), 0x04 | HEAP_ZERO_MEMORY);
++        assert_eq!(with_zero_flag(with_zero_flag(0x04)), 0x04 | HEAP_ZERO_MEMORY);
++    }
++
++    #[cfg(windows)]
++    #[test]
++    fn iat_heap_hooks_zero_dirty_reused_blocks_without_ntdll_hotpatch() {
++        unsafe extern "system" {
++            fn GetProcessHeap() -> *mut c_void;
++            fn HeapFree(heap: *mut c_void, flags: u32, ptr: *mut c_void) -> i32;
++        }
++        unsafe {
++            // Install ONLY the IAT hooks (as happens when guard32.dll blocks ntdll hotpatching).
++            let hooked = install_iat_hooks();
++            assert!(hooked > 0, "test binary must import HeapAlloc/HeapReAlloc");
++
++            let heap = GetProcessHeap();
++            assert!(!heap.is_null());
++
++            // Dirty several blocks of the same size class and free them back to the heap lookaside.
++            for _ in 0..16 {
++                let p = heap_alloc(heap, 0, 128).cast::<u8>();
++                assert!(!p.is_null());
++                std::ptr::write_bytes(p, 0xA5, 128);
++                HeapFree(heap, 0, p.cast());
++            }
++
++            // Re-allocate with flags=0 through our wrapper: every byte must be zeroed, and growing
++            // via heap_realloc with flags=0 must zero the grown tail too.
++            for _ in 0..16 {
++                let p = heap_alloc(heap, 0, 128).cast::<u8>();
++                assert!(!p.is_null());
++                let slice = std::slice::from_raw_parts(p, 128);
++                assert!(slice.iter().all(|&b| b == 0), "allocated block was not zeroed");
++                std::ptr::write_bytes(p, 0x5A, 128);
++                let grown = heap_realloc(heap, 0, p.cast(), 256).cast::<u8>();
++                assert!(!grown.is_null());
++                let tail = std::slice::from_raw_parts(grown.add(128), 128);
++                assert!(tail.iter().all(|&b| b == 0), "reallocated tail was not zeroed");
++                HeapFree(heap, 0, grown.cast());
++            }
++        }
++    }
++}

@@ -6,6 +6,18 @@ All notable changes to this launcher. The format follows
 
 ## Unreleased
 
+### Fixed
+
+- Windows / RingEdge: hardened `wal_ringedge` (`patches/wal/0007`) with
+  race-free hot-patch chaining, `HeapAlloc`/`HeapReAlloc` IAT zeroing hooks
+  when security software or overlays block `ntdll` hot-patching, native Windows
+  NVIDIA GPU detection via `EnumDisplayDevicesW`, and optional
+  `WAL_RINGEDGE_MAX_FPS` frame pacing with `SwapBuffers` IAT fallback.
+
+### Changed
+
+- Updated bundled Linux Wine runner from `GE-Proton11-13` to `GE-Proton11-16` ([#4](https://github.com/akitaonrails/rea-teknoparrot-sega-series/issues/4)).
+
 ## 0.7.6 - 2026-12-03
 
 ### Fixed
