@@ -6,6 +6,8 @@ All notable changes to this launcher. The format follows
 
 ## Unreleased
 
+## 0.8.0 - 2026-12-06
+
 ### Fixed
 
 - F355 Challenge 2 (Flycast) reads the player's wheel: the launcher writes
