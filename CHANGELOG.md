@@ -29,10 +29,16 @@ All notable changes to this launcher. The format follows
   was applied twice (by windowsarcadeloader and again by the launcher), so
   50 % played as 25 % and 150 % as up to 225 %; it is applied once now.
 
+- The hub no longer redraws 60 times a second behind a running game (10
+  now), leaving the CPU and an integrated GPU to the game; on Wayland a
+  first start measures the screen in pixels, so the Recommended and Steam
+  Deck looks are picked for the real screen size (rea-launcher-sdk
+  v0.13.0).
+
 ### Changed
 
-- Needs rea-launcher-sdk with `hub::wheel_map` and
-  `feeder::Tuning::direct_drive_gain` (unreleased; the next SDK tag).
+- Updated rea-launcher-sdk to v0.13.0 (`hub::wheel_map`,
+  `feeder::Tuning::direct_drive_gain`, the hub fixes above).
 
 ## 0.7.8 - 2026-12-04
 
