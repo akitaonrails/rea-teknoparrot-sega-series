@@ -6,6 +6,8 @@ All notable changes to this launcher. The format follows
 
 ## Unreleased
 
+## 0.8.1 - 2026-12-06
+
 ### Fixed
 
 - SEGA Rally 3 and Daytona Championship USA no longer rock a direct-drive
