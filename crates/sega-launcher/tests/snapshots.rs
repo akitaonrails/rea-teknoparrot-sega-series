@@ -9,7 +9,9 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use rea_launcher::hub::wheel_map::EmuWheel;
 use rea_launcher::linkfarm;
+use rea_launcher::wheel::PedalAxis;
 use sega_core::catalog::{GAMES, Game, Host};
 use sega_core::launch::{self, Components, Places};
 use sega_core::runtime;
@@ -100,6 +102,23 @@ fn every_look_of_every_game() {
     rea_launcher::snapshot!("plans.txt", out);
 }
 
+fn csl_dd() -> EmuWheel {
+    let pedal = |axis, rest, peak| Some(PedalAxis { axis, rest, peak });
+    EmuWheel {
+        name: "FANATEC Wheel".into(),
+        guid: "03001464b70e00002000000000000000".into(),
+        path: "/dev/input/event7".into(),
+        steer_axis: 0,
+        gas: pedal(1, 32767, -21488),
+        brake: pedal(4, 32767, -32768),
+        start: Some(9),
+        coin: Some(8),
+        gear_up: Some(1),
+        gear_down: Some(0),
+        face: [Some(2), Some(3), Some(4), Some(5)],
+    }
+}
+
 fn components() -> Components {
     Components {
         lindbergh: "/c/lindbergh".into(),
@@ -118,6 +137,7 @@ fn places(g: &Game) -> Places {
         runtime: PathBuf::from("/d/runtimes").join(g.slug),
         wal_root: "/d/wal".into(),
         wheel: None,
+        direct_drive: false,
         bios: launch::bios_specs(g)
             .iter()
             .map(|spec| PathBuf::from("/bios").join(spec.names[0]))
@@ -177,22 +197,21 @@ fn launch_plan_variants() {
                 launch::plan(g, &places(g), &c, &s, "eth0", true, host),
             );
         }
-        let or2 = sega_core::catalog::by_slug("or2sdx").unwrap();
-        let wheel = Places {
-            wheel: Some(launch::LindberghWheel {
-                guid: "030000006d04000062c2000011010000".into(),
-                steer_axis: 0,
-                gas: Some((2, true)),
-                brake: Some((3, false)),
-                paddles: Some((4, 5)),
-            }),
-            ..places(or2)
-        };
-        let _ = writeln!(out, "== {host:?} or2sdx with a wheel");
-        write_plan(
-            &mut out,
-            launch::plan(or2, &wheel, &c, &Settings::default(), "lo", false, host),
-        );
+        // a Fanatec CSL DD with the pedals in its base (rea-launcher-sdk#5),
+        // for each emulator that reads the wheel itself
+        for slug in ["or2sdx", "or2sp", "f355"] {
+            let g = sega_core::catalog::by_slug(slug).unwrap();
+            let wheel = Places {
+                wheel: Some(csl_dd()),
+                direct_drive: true,
+                ..places(g)
+            };
+            let _ = writeln!(out, "== {host:?} {slug} with a wheel");
+            write_plan(
+                &mut out,
+                launch::plan(g, &wheel, &c, &Settings::default(), "lo", false, host),
+            );
+        }
         let f355 = sega_core::catalog::by_slug("f355").unwrap();
         let bare = Places {
             bios: vec![],

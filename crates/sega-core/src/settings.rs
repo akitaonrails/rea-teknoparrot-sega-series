@@ -177,7 +177,8 @@ pub const OPTIONS: &[OptionSpec] = &[
         "force_feedback",
         Kind::Range { min: 0, max: 200 },
         "Force feedback",
-        "The strength of the wheel's force feedback, in percent of the game's; 0 turns it off.",
+        "The strength of the wheel's force feedback, in percent of the game's; 0 turns it off. \
+         Unset: the game's own, or half of it on a direct-drive wheel.",
     ),
     OptionSpec::new(
         "deadzone",
@@ -200,8 +201,10 @@ pub struct Settings {
     pub sharpness: u8,
     pub fullscreen: bool,
     pub steering_lock: SteeringLock,
-    /// Force feedback strength, percent of the game's (0–200).
-    pub force_feedback: u8,
+    /// Force feedback strength, percent of the game's (0–200); `None`
+    /// (unset): the game's own, or [`rea_launcher::ffb::DIRECT_DRIVE_STRENGTH`]
+    /// on a direct-drive base ([`Settings::ffb_percent`]).
+    pub force_feedback: Option<u8>,
     /// Pad stick dead zone, percent of the stick's travel (0–30).
     pub deadzone: u8,
 }
@@ -216,7 +219,7 @@ impl Default for Settings {
             sharpness: 5,
             fullscreen: true,
             steering_lock: SteeringLock::DEFAULT,
-            force_feedback: 100,
+            force_feedback: None,
             deadzone: 5,
         }
     }
@@ -244,7 +247,7 @@ impl Settings {
                     d => SteeringLock::Degrees(d.parse().map_err(|_| Rejected::Unknown)?),
                 };
             }
-            ("force_feedback", Value::Number(n)) => self.force_feedback = n as u8,
+            ("force_feedback", Value::Number(n)) => self.force_feedback = Some(n as u8),
             ("deadzone", Value::Number(n)) => self.deadzone = n as u8,
             _ => return Err(Rejected::Unknown),
         }
@@ -271,7 +274,7 @@ impl Settings {
                 SteeringLock::Full => "full".into(),
                 SteeringLock::Degrees(d) => d.to_string(),
             },
-            "force_feedback" => self.force_feedback.to_string(),
+            "force_feedback" => self.force_feedback?.to_string(),
             "deadzone" => self.deadzone.to_string(),
             _ => return None,
         })
@@ -309,9 +312,17 @@ impl Settings {
         f32::from(self.deadzone) / 100.0
     }
 
-    /// Force feedback strength as a factor (1.0 = the game's).
+    /// Force feedback strength in percent of the game's, for a wheel that
+    /// is (`direct_drive`) a direct-drive base or not
+    /// ([`rea_launcher::ffb::game_strength`]).
+    pub fn ffb_percent(&self, direct_drive: bool) -> u8 {
+        rea_launcher::ffb::game_strength(self.force_feedback, direct_drive)
+    }
+
+    /// Force feedback strength as a factor (1.0 = the game's) on a wheel
+    /// that isn't direct drive; the player's own value when set.
     pub fn force_feedback_gain(&self) -> f32 {
-        f32::from(self.force_feedback) / 100.0
+        f32::from(self.ffb_percent(false)) / 100.0
     }
 }
 
@@ -423,9 +434,21 @@ mod tests {
         assert!(p.is_empty(), "{p:?}");
         assert_eq!(s.steering_lock, SteeringLock::Full);
         assert_eq!(s.force_feedback_gain(), 1.5);
+        assert_eq!(s.ffb_percent(true), 150, "the player's choice on any wheel");
         assert!((s.deadzone_fraction() - 0.12).abs() < 1e-6);
         let again = Settings::parse(&s.save("")).0;
         assert_eq!(again, s);
+    }
+
+    /// rea-teknoparrot-sega-series#6: unset, the strength is the game's
+    /// on a geared wheel and half of it on a direct-drive base, and the
+    /// file keeps the key commented out.
+    #[test]
+    fn an_unset_strength_is_half_on_a_direct_drive_wheel() {
+        let (s, _) = Settings::parse("#force_feedback =\n");
+        assert_eq!(s.force_feedback, None);
+        assert_eq!((s.ffb_percent(false), s.ffb_percent(true)), (100, 50));
+        assert!(!s.save("").contains("\nforce_feedback ="), "stays unset");
     }
 
     #[test]

@@ -158,8 +158,9 @@ impl Form {
             Row::Fullscreen => if s.fullscreen { "On" } else { "Off" }.to_string(),
             Row::SteeringLock => s.steering_lock.label(),
             Row::ForceFeedback => match s.force_feedback {
-                0 => "Off".into(),
-                n => format!("{n}%"),
+                None => "Auto".into(),
+                Some(0) => "Off".into(),
+                Some(n) => format!("{n}%"),
             },
             Row::Deadzone => format!("{}%", s.deadzone),
         }
@@ -196,9 +197,17 @@ impl Form {
             Row::SteeringLock => {
                 s.steering_lock = pick(&SteeringLock::STEPS, s.steering_lock, d, wrap)
             }
+            // Auto sits below Off; from Auto the steps start at the
+            // direct-drive default, so neither way jumps to a strong force
             Row::ForceFeedback => {
-                let n = (i32::from(s.force_feedback) + d * FFB_STEP).clamp(0, 200);
-                s.force_feedback = n as u8;
+                s.force_feedback = match s.force_feedback {
+                    None => Some(
+                        (i32::from(rea_launcher::ffb::DIRECT_DRIVE_STRENGTH) + d * FFB_STEP)
+                            .clamp(0, 200) as u8,
+                    ),
+                    Some(0) if d < 0 => None,
+                    Some(n) => Some((i32::from(n) + d * FFB_STEP).clamp(0, 200) as u8),
+                };
             }
             Row::Deadzone => s.deadzone = (i32::from(s.deadzone) + d).clamp(0, 30) as u8,
         }
@@ -309,16 +318,27 @@ mod tests {
         assert_eq!(f.value(Row::SteeringLock), "360°");
         f.adjust(Row::SteeringLock, 9, false);
         assert_eq!(f.value(Row::SteeringLock), "Full");
+        assert_eq!(f.value(Row::ForceFeedback), "Auto");
+        f.adjust(Row::ForceFeedback, 1, false);
+        assert_eq!(
+            f.value(Row::ForceFeedback),
+            "60%",
+            "from the direct-drive default"
+        );
         for _ in 0..30 {
             f.adjust(Row::ForceFeedback, 1, false);
             f.adjust(Row::Deadzone, 1, false);
         }
         assert_eq!(f.value(Row::ForceFeedback), "200%");
         assert_eq!(f.value(Row::Deadzone), "30%");
-        for _ in 0..30 {
+        for _ in 0..20 {
             f.adjust(Row::ForceFeedback, -1, false);
         }
         assert_eq!(f.value(Row::ForceFeedback), "Off");
+        f.adjust(Row::ForceFeedback, -1, false);
+        assert_eq!(f.value(Row::ForceFeedback), "Auto", "below Off");
+        f.adjust(Row::ForceFeedback, -1, false);
+        assert_eq!(f.value(Row::ForceFeedback), "40%");
     }
 
     #[test]

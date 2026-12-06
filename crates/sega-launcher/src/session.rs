@@ -194,6 +194,16 @@ pub fn prepare(
         ),
         _ => None,
     };
+    // lindbergh-loader, Flycast and xemu read the wheel themselves: tell
+    // them which one and how, from wheel.ini (windowsarcadeloader's games
+    // are fed by the input thread, which reads the same calibration)
+    let emu = (display == Display::Screen
+        && matches!(
+            game.route,
+            Route::Lindbergh | Route::Flycast { .. } | Route::Xemu { .. }
+        ))
+    .then(|| input::emu_wheel(paths))
+    .flatten();
     let places = Places {
         log_port: log
             .as_ref()
@@ -207,10 +217,8 @@ pub fn prepare(
         },
         runtime: rt.clone(),
         wal_root: paths::wal_root(paths),
-        // lindbergh-loader reads the wheel itself: tell it which one and how
-        wheel: (game.route == Route::Lindbergh && display == Display::Screen)
-            .then(|| input::lindbergh_wheel(paths))
-            .flatten(),
+        wheel: emu.as_ref().map(|(w, _)| w.clone()),
+        direct_drive: emu.as_ref().is_some_and(|(_, dd)| *dd),
     };
     let nic = default_interface(&fs::read_to_string("/proc/net/route").unwrap_or_default());
     let plan = launch::plan(
@@ -728,6 +736,7 @@ mod watch_tests {
             runtime: "/d/runtimes/f355".into(),
             wal_root: "/d/wal".into(),
             wheel: None,
+            direct_drive: false,
             bios: vec!["/bios/f355bios.zip".into()],
             log_port: Some(50123),
             wal_port: launch::WAL_PORT,
@@ -936,6 +945,7 @@ mod tests {
             runtime: "/d/rt/src".into(),
             wal_root: "/d/wal".into(),
             wheel: None,
+            direct_drive: false,
             bios: vec![],
             log_port: None,
             wal_port: launch::WAL_PORT,
@@ -1011,6 +1021,7 @@ mod tests {
                 runtime: PathBuf::from("/d/runtimes").join(g.slug),
                 wal_root: "/d/wal".into(),
                 wheel: None,
+                direct_drive: false,
                 bios: vec![],
                 log_port: None,
                 wal_port: launch::WAL_PORT,

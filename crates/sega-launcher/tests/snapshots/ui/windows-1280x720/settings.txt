@@ -16,7 +16,7 @@ Window
         Button label="Sharpness" value="5" description="On Windows the game sets its own screen mode; this option is for gamescope on Linux." disabled [60 414 856 464]
         Button label="Full screen" value="On" description="On Windows the game sets its own screen mode; this option is for gamescope on Linux." disabled [60 464 856 514]
         Button label="Steering lock" value="270°" description="This game reads your wheel itself: set the lock and strength in your wheel's software." disabled [60 514 856 564]
-        Button label="Force feedback" value="100%" description="This game reads your wheel itself: set the lock and strength in your wheel's software." disabled [60 564 856 614]
+        Button label="Force feedback" value="Auto" description="This game reads your wheel itself: set the lock and strength in your wheel's software." disabled [60 564 856 614]
         Button label="Stick dead zone" value="5%" description="How far, in percent, a pad's stick moves before the car steers." [60 614 856 664]
         Button label="Stick dead zone: previous" [572 619 600 659]
         Button label="Stick dead zone: next" [818 619 846 659]
@@ -49,7 +49,7 @@ Window
         Button label="Steering lock" value="270°" description="How far your wheel turns from full left to full right in the game; the cabinets turned 270°." [60 514 856 564]
         Button label="Steering lock: previous" [572 519 600 559]
         Button label="Steering lock: next" [818 519 846 559]
-        Button label="Force feedback" value="100%" description="The strength of the wheel's force feedback, in percent of the game's; 0 turns it off." [60 564 856 614]
+        Button label="Force feedback" value="Auto" description="The strength of the wheel's force feedback, in percent of the game's; 0 turns it off. Unset: the game's own, or half of it on a direct-drive wheel." [60 564 856 614]
         Button label="Force feedback: previous" [572 569 600 609]
         Button label="Force feedback: next" [818 569 846 609]
         Button label="Stick dead zone" value="5%" description="How far, in percent, a pad's stick moves before the car steers." [60 614 856 664]
@@ -84,7 +84,7 @@ Window
         Button label="Steering lock" value="270°" description="How far your wheel turns from full left to full right in the game; the cabinets turned 270°." [60 514 856 564]
         Button label="Steering lock: previous" [572 519 600 559]
         Button label="Steering lock: next" [818 519 846 559]
-        Button label="Force feedback" value="100%" description="The strength of the wheel's force feedback, in percent of the game's; 0 turns it off." [60 564 856 614]
+        Button label="Force feedback" value="Auto" description="The strength of the wheel's force feedback, in percent of the game's; 0 turns it off. Unset: the game's own, or half of it on a direct-drive wheel." [60 564 856 614]
         Button label="Force feedback: previous" [572 569 600 609]
         Button label="Force feedback: next" [818 569 846 609]
         Button label="Stick dead zone" value="5%" description="How far, in percent, a pad's stick moves before the car steers." [60 614 856 664]
@@ -119,7 +119,7 @@ Window
         Button label="Steering lock" value="270°" description="How far your wheel turns from full left to full right in the game; the cabinets turned 270°." [60 514 856 564]
         Button label="Steering lock: previous" [572 519 600 559]
         Button label="Steering lock: next" [818 519 846 559]
-        Button label="Force feedback" value="100%" description="The strength of the wheel's force feedback, in percent of the game's; 0 turns it off." [60 564 856 614]
+        Button label="Force feedback" value="Auto" description="The strength of the wheel's force feedback, in percent of the game's; 0 turns it off. Unset: the game's own, or half of it on a direct-drive wheel." [60 564 856 614]
         Button label="Force feedback: previous" [572 569 600 609]
         Button label="Force feedback: next" [818 569 846 609]
         Button label="Stick dead zone" value="5%" description="How far, in percent, a pad's stick moves before the car steers." [60 614 856 664]
@@ -154,7 +154,7 @@ Window
         Button label="Steering lock" value="270°" description="How far your wheel turns from full left to full right in the game; the cabinets turned 270°." [60 514 856 564]
         Button label="Steering lock: previous" [572 519 600 559]
         Button label="Steering lock: next" [818 519 846 559]
-        Button label="Force feedback" value="100%" description="The strength of the wheel's force feedback, in percent of the game's; 0 turns it off." [60 564 856 614]
+        Button label="Force feedback" value="Auto" description="The strength of the wheel's force feedback, in percent of the game's; 0 turns it off. Unset: the game's own, or half of it on a direct-drive wheel." [60 564 856 614]
         Button label="Force feedback: previous" [572 569 600 609]
         Button label="Force feedback: next" [818 569 846 609]
         Button label="Stick dead zone" value="5%" description="How far, in percent, a pad's stick moves before the car steers." [60 614 856 664]
@@ -187,7 +187,7 @@ Window
         Button label="Steering lock" value="270°" description="How far your wheel turns from full left to full right in the game; the cabinets turned 270°." [60 514 856 564]
         Button label="Steering lock: previous" [572 519 600 559]
         Button label="Steering lock: next" [818 519 846 559]
-        Button label="Force feedback" value="100%" description="The strength of the wheel's force feedback, in percent of the game's; 0 turns it off." [60 564 856 614]
+        Button label="Force feedback" value="Auto" description="The strength of the wheel's force feedback, in percent of the game's; 0 turns it off. Unset: the game's own, or half of it on a direct-drive wheel." [60 564 856 614]
         Button label="Force feedback: previous" [572 569 600 609]
         Button label="Force feedback: next" [818 569 846 609]
         Button label="Stick dead zone" value="5%" description="How far, in percent, a pad's stick moves before the car steers." [60 614 856 664]
@@ -222,7 +222,7 @@ Window
         Button label="Steering lock" value="270°" description="How far your wheel turns from full left to full right in the game; the cabinets turned 270°." [60 514 856 564]
         Button label="Steering lock: previous" [572 519 600 559]
         Button label="Steering lock: next" [818 519 846 559]
-        Button label="Force feedback" value="100%" description="The strength of the wheel's force feedback, in percent of the game's; 0 turns it off." [60 564 856 614]
+        Button label="Force feedback" value="Auto" description="The strength of the wheel's force feedback, in percent of the game's; 0 turns it off. Unset: the game's own, or half of it on a direct-drive wheel." [60 564 856 614]
         Button label="Force feedback: previous" [572 569 600 609]
         Button label="Force feedback: next" [818 569 846 609]
         Button label="Stick dead zone" value="5%" description="How far, in percent, a pad's stick moves before the car steers." [60 614 856 664]
@@ -257,43 +257,7 @@ Window
         Button label="Steering lock" value="270°" description="How far your wheel turns from full left to full right in the game; the cabinets turned 270°." [60 514 856 564]
         Button label="Steering lock: previous" [572 519 600 559]
         Button label="Steering lock: next" [818 519 846 559]
-        Button label="Force feedback" value="100%" description="The strength of the wheel's force feedback, in percent of the game's; 0 turns it off." [60 564 856 614]
-        Button label="Force feedback: previous" [572 569 600 609]
-        Button label="Force feedback: next" [818 569 846 609]
-        Button label="Stick dead zone" value="5%" description="How far, in percent, a pad's stick moves before the car steers." [60 614 856 664]
-        Button label="Stick dead zone: previous" [572 619 600 659]
-        Button label="Stick dead zone: next" [818 619 846 659]
-        Label value="\\games"
-        Label value="7 of 7 games found."
-        Button label="Rescan" [904 294 1204 340]
-        Button label="Folders and BIOS" [904 354 1204 400]
-        Label value="Saved. The game uses it the next time you press Play."
-        Label value="Sets the picture options at once: the cabinet's picture, sharper for your screen, or for the Steam Deck. Options set after it win."
-        Tab label="Games" toggled=False [326 17 404 55]
-        Tab label="Controls" toggled=False [412 17 503 55]
-        Tab label="Settings" toggled=True [511 17 602 55]
-        Label value="Controller: No controller"
-== f355 settings, look Steam Deck
-Window
-  GenericContainer
-    GenericContainer
-      GenericContainer
-        Label value="F355 Challenge 2 settings"
-        Label value="Changes are saved as you make them and used the next time you press Play."
-        Button label="Look" value="Steam Deck" description="Sets the picture options at once: the cabinet's picture, sharper for your screen, or for the Steam Deck. Options set after it win." [60 214 856 264]
-        Button label="Look: previous" [572 219 600 259]
-        Button label="Look: next" [818 219 846 259]
-        Button label="Game resolution" value="1066 × 800" description="The size the game draws at, or native for the cabinet's own. Sharper but heavier when larger." [60 264 856 314]
-        Button label="Game resolution: previous" [572 269 600 309]
-        Button label="Game resolution: next" [818 269 846 309]
-        Button label="Screen size" value="1280 × 800" description="On Windows the game sets its own screen mode; this option is for gamescope on Linux." disabled [60 314 856 364]
-        Button label="Upscaler" value="Smooth" description="On Windows the game sets its own screen mode; this option is for gamescope on Linux." disabled [60 364 856 414]
-        Button label="Sharpness" value="5" description="Only FSR 1 and NVIDIA Image Scaling use sharpness." disabled [60 414 856 464]
-        Button label="Full screen" value="On" description="On Windows the game sets its own screen mode; this option is for gamescope on Linux." disabled [60 464 856 514]
-        Button label="Steering lock" value="270°" description="How far your wheel turns from full left to full right in the game; the cabinets turned 270°." [60 514 856 564]
-        Button label="Steering lock: previous" [572 519 600 559]
-        Button label="Steering lock: next" [818 519 846 559]
-        Button label="Force feedback" value="100%" description="The strength of the wheel's force feedback, in percent of the game's; 0 turns it off." [60 564 856 614]
+        Button label="Force feedback" value="Auto" description="The strength of the wheel's force feedback, in percent of the game's; 0 turns it off. Unset: the game's own, or half of it on a direct-drive wheel." [60 564 856 614]
         Button label="Force feedback: previous" [572 569 600 609]
         Button label="Force feedback: next" [818 569 846 609]
         Button label="Stick dead zone" value="5%" description="How far, in percent, a pad's stick moves before the car steers." [60 614 856 664]
@@ -329,7 +293,43 @@ Window
         Button label="Steering lock" value="270°" description="How far your wheel turns from full left to full right in the game; the cabinets turned 270°." [60 514 856 564]
         Button label="Steering lock: previous" [572 519 600 559]
         Button label="Steering lock: next" [818 519 846 559]
-        Button label="Force feedback" value="100%" description="The strength of the wheel's force feedback, in percent of the game's; 0 turns it off." [60 564 856 614]
+        Button label="Force feedback" value="Auto" description="The strength of the wheel's force feedback, in percent of the game's; 0 turns it off. Unset: the game's own, or half of it on a direct-drive wheel." [60 564 856 614]
+        Button label="Force feedback: previous" [572 569 600 609]
+        Button label="Force feedback: next" [818 569 846 609]
+        Button label="Stick dead zone" value="5%" description="How far, in percent, a pad's stick moves before the car steers." [60 614 856 664]
+        Button label="Stick dead zone: previous" [572 619 600 659]
+        Button label="Stick dead zone: next" [818 619 846 659]
+        Label value="\\games"
+        Label value="7 of 7 games found."
+        Button label="Rescan" [904 294 1204 340]
+        Button label="Folders and BIOS" [904 354 1204 400]
+        Label value="Saved. The game uses it the next time you press Play."
+        Label value="Sets the picture options at once: the cabinet's picture, sharper for your screen, or for the Steam Deck. Options set after it win."
+        Tab label="Games" toggled=False [326 17 404 55]
+        Tab label="Controls" toggled=False [412 17 503 55]
+        Tab label="Settings" toggled=True [511 17 602 55]
+        Label value="Controller: No controller"
+== f355 settings, look Steam Deck
+Window
+  GenericContainer
+    GenericContainer
+      GenericContainer
+        Label value="F355 Challenge 2 settings"
+        Label value="Changes are saved as you make them and used the next time you press Play."
+        Button label="Look" value="Steam Deck" description="Sets the picture options at once: the cabinet's picture, sharper for your screen, or for the Steam Deck. Options set after it win." [60 214 856 264]
+        Button label="Look: previous" [572 219 600 259]
+        Button label="Look: next" [818 219 846 259]
+        Button label="Game resolution" value="1066 × 800" description="The size the game draws at, or native for the cabinet's own. Sharper but heavier when larger." [60 264 856 314]
+        Button label="Game resolution: previous" [572 269 600 309]
+        Button label="Game resolution: next" [818 269 846 309]
+        Button label="Screen size" value="1280 × 800" description="On Windows the game sets its own screen mode; this option is for gamescope on Linux." disabled [60 314 856 364]
+        Button label="Upscaler" value="Smooth" description="On Windows the game sets its own screen mode; this option is for gamescope on Linux." disabled [60 364 856 414]
+        Button label="Sharpness" value="5" description="Only FSR 1 and NVIDIA Image Scaling use sharpness." disabled [60 414 856 464]
+        Button label="Full screen" value="On" description="On Windows the game sets its own screen mode; this option is for gamescope on Linux." disabled [60 464 856 514]
+        Button label="Steering lock" value="270°" description="How far your wheel turns from full left to full right in the game; the cabinets turned 270°." [60 514 856 564]
+        Button label="Steering lock: previous" [572 519 600 559]
+        Button label="Steering lock: next" [818 519 846 559]
+        Button label="Force feedback" value="Auto" description="The strength of the wheel's force feedback, in percent of the game's; 0 turns it off. Unset: the game's own, or half of it on a direct-drive wheel." [60 564 856 614]
         Button label="Force feedback: previous" [572 569 600 609]
         Button label="Force feedback: next" [818 569 846 609]
         Button label="Stick dead zone" value="5%" description="How far, in percent, a pad's stick moves before the car steers." [60 614 856 664]

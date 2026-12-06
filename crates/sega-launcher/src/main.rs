@@ -485,7 +485,7 @@ mod tests {
         assert_eq!(s.sharpness, 3);
         assert!(!s.fullscreen);
         assert_eq!(s.steering_lock, SteeringLock::Degrees(540));
-        assert_eq!(s.force_feedback, 80);
+        assert_eq!(s.force_feedback, Some(80));
         assert_eq!(s.deadzone, 9);
         let keys: Vec<_> = inv.options.iter().map(|(k, _)| *k).collect();
         for spec in settings::OPTIONS.iter().filter(|s| s.key != "look") {

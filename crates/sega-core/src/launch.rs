@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use crate::catalog::{Game, GameId, Host, Route};
 use crate::input::StickLayout;
 use rea_launcher::gamescope::{Crt, Picture, Size, fit};
+use rea_launcher::hub::wheel_map::{self, ChihiroGame, EmuWheel};
 use rea_launcher::wheel::SteeringLock;
 
 use crate::settings::Settings;
@@ -121,8 +122,12 @@ pub struct Places {
     pub runtime: PathBuf,
     /// windowsarcadeloader's root (shared by every Windows game: prefix, links).
     pub wal_root: PathBuf,
-    /// The player's wheel, for the loaders that read it themselves.
-    pub wheel: Option<LindberghWheel>,
+    /// The player's wheel with its calibration (`wheel.ini`), for the
+    /// emulators that read it themselves: lindbergh-loader, Flycast, xemu.
+    pub wheel: Option<EmuWheel>,
+    /// That wheel is a direct-drive base: an unset force feedback strength
+    /// is then half the game's ([`Settings::ffb_percent`]).
+    pub direct_drive: bool,
     /// The board BIOS files the player's BIOS folder holds for this game
     /// (F355's `f355bios.zip`), linked where the emulator reads them.
     pub bios: Vec<PathBuf>,
@@ -177,40 +182,22 @@ pub fn lindbergh_ini(size: Size, nic: &str) -> String {
     )
 }
 
-/// The player's wheel as lindbergh-loader reads it (SDL joystick axes):
-/// the launcher finds it before the game starts, from the SDK's guess
-/// (`WheelProfile::guess`: steering on axis 0, pedals where they rest).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LindberghWheel {
-    /// SDL's GUID string: lindbergh-loader's `[ControllerGUIDs] P1_GUID`
-    /// makes this device player 1 (its `JOY0`).
-    pub guid: String,
-    pub steer_axis: usize,
-    /// A pedal axis and whether it rests at the top of its range (it then
-    /// reads `_INVERTED`).
-    pub gas: Option<(usize, bool)>,
-    pub brake: Option<(usize, bool)>,
-    /// The paddles' button numbers, when the wheel is a known model.
-    pub paddles: Option<(u32, u32)>,
-}
-
 /// lindbergh-loader's `controls.ini`: the launcher's pad layout for SDL game
 /// controllers, the keyboard as a fallback, and the player's wheel when one
 /// was found (OutRun 2 SP SDX's drive board force feedback then goes to it).
-pub fn lindbergh_controls(wheel: Option<&LindberghWheel>) -> String {
-    let axis =
-        |a: (usize, bool)| format!(", JOY0_AXIS_{}{}", a.0, if a.1 { "_INVERTED" } else { "" });
+pub fn lindbergh_controls(wheel: Option<&EmuWheel>) -> String {
+    let axis = |p: Option<rea_launcher::wheel::PedalAxis>| {
+        p.map(|p| format!(", {}", wheel_map::lindbergh_axis(0, p)))
+            .unwrap_or_default()
+    };
+    let button = |b: Option<usize>| b.map(|b| format!(", JOY0_BUTTON_{b}")).unwrap_or_default();
     let (steer, gas, brake, up, down, guids) = match wheel {
         Some(w) => (
             format!(", JOY0_AXIS_{}", w.steer_axis),
-            w.gas.map(axis).unwrap_or_default(),
-            w.brake.map(axis).unwrap_or_default(),
-            w.paddles
-                .map(|p| format!(", JOY0_BUTTON_{}", p.0))
-                .unwrap_or_default(),
-            w.paddles
-                .map(|p| format!(", JOY0_BUTTON_{}", p.1))
-                .unwrap_or_default(),
+            axis(w.gas),
+            axis(w.brake),
+            button(w.gear_up),
+            button(w.gear_down),
             format!("[ControllerGUIDs]\nP1_GUID = {}\n", w.guid),
         ),
         None => Default::default(),
@@ -241,8 +228,12 @@ pub fn lindbergh_controls(wheel: Option<&LindberghWheel>) -> String {
 /// The profile layer the launcher gives windowsarcadeloader for one game:
 /// the runner, a prefix with native XACT (the RingEdge games' sound thread
 /// crashes on Wine's own), no ReShade or gamescope of its own (the launcher
-/// wraps the game), and the render size.
-pub fn wal_layer(game: &Game, size: Size, ffb: u8, port: u16) -> String {
+/// wraps the game), and the render size. The force feedback leaves the
+/// payload at the game's own strength (`_FFB` 100): the input thread scales
+/// its `out` lines by the player's strength once (`input::tuning`), and a
+/// second scaling here made 50 % a quarter (rea-teknoparrot-sega-series#6).
+pub fn wal_layer(game: &Game, size: Size, port: u16) -> String {
+    let ffb = 100;
     let mut env = Vec::new();
     match game.route {
         Route::Wal {
@@ -461,27 +452,52 @@ fn xemu_startup_size(size: Size) -> &'static str {
     }
 }
 
-/// xemu's `xemu.toml` for a Sega Chihiro game (`Tovarichtch/xemu`).
+/// The Chihiro game a slug is, for its own `[chihiro.jvs.<profile>]` keys.
+pub fn chihiro_game(game: &Game) -> ChihiroGame {
+    match game.id {
+        GameId::OutRun2Sp => ChihiroGame::OutRun2,
+        GameId::CrazyTaxi => ChihiroGame::CrazyTaxi,
+        _ => ChihiroGame::Other,
+    }
+}
+
+/// xemu's `xemu.toml` for a Sega Chihiro game (`Tovarichtch/xemu`),
+/// written whole before every start, so nothing xemu saved from an
+/// earlier run (a device binding captured in another wheel mode or HID
+/// collection) outlives it.
 ///
-/// Chihiro JVS defaults to keyboard scancodes in xemu; bind the standard SDL
-/// gamepad on port 1 (`CHIHIRO_GAMEPAD_BUTTON_BASE = 2001`,
-/// `CHIHIRO_GAMEPAD_AXIS_BASE = 3001`) so controllers work immediately
-/// without opening xemu's menus.
+/// Chihiro JVS defaults to keyboard scancodes in xemu. With the player's
+/// wheel (`wheel`, from `wheel.ini`) its keys are the wheel's raw axes and
+/// buttons (`wheel_map::chihiro_jvs`: steering half axes, the pedals by
+/// the way they are pressed) and the wheel is bound to port 1 by its
+/// identity now (`[input.bindings]`); without one, the standard SDL
+/// gamepad on port 1. Only `game`'s own subsection is written.
+/// `places.direct_drive`: an unset force feedback strength is half the
+/// game's.
 pub fn xemu_toml(
     size: Size,
     fullscreen: bool,
     image: &Path,
-    bios: &[PathBuf],
+    places: &Places,
     s: &Settings,
+    game: ChihiroGame,
 ) -> String {
+    let (bios, wheel, direct_drive) = (&places.bios, places.wheel.as_ref(), places.direct_drive);
     let scale = (size.h / 480).clamp(1, 10);
     let startup = xemu_startup_size(size);
     let wheel_rot = match s.steering_lock {
         SteeringLock::Full => 0,
         SteeringLock::Degrees(d) => u32::from(d),
     };
-    let ffb_on = s.force_feedback > 0;
-    let ffb_strength = s.force_feedback;
+    let ffb_strength = s.ffb_percent(direct_drive);
+    let ffb_on = ffb_strength > 0;
+    let bindings = wheel.map_or(String::new(), |w| {
+        format!(
+            "[input.bindings]\nport1_driver = 'usb-xbox-gamepad'\nport1 = '{}'\n",
+            w.xemu_identity().replace('\'', "")
+        )
+    });
+    let jvs = wheel_map::chihiro_jvs(wheel, game);
     let rom = |names: &[&str]| -> Option<&Path> {
         bios.iter()
             .find(|p| {
@@ -495,19 +511,13 @@ pub fn xemu_toml(
         "# Written by the launcher before every start.\n\
          [general]\nshow_welcome = false\n\
          [general.updates]\ncheck = false\n\
-         [input]\nauto_bind = true\n\
+         [input]\nauto_bind = true\n{bindings}\
          [display]\nrenderer = 'OPENGL'\n\
          [display.quality]\nsurface_scale = {scale}\n\
          [display.window]\nstartup_size = '{startup}'\nfullscreen_on_startup = {fullscreen}\n\
          [sys]\ndefault_machine = 'chihiro'\nlast_machine = 'chihiro'\nmem_limit = '128'\n\
          [sys.files]\ndvd_path = {img}\n\
-         [chihiro.jvs]\n\
-         start = 2007\ncoin = 2005\n\
-         steer_left = 3001\nsteer_right = 3002\n\
-         gas = 3012\nbrake = 3010\n\
-         gear_up = 2011\ngear_down = 2010\n\
-         [chihiro.jvs.or2]\nview_change = 2004\n\
-         [chihiro.jvs.ctx]\ndrive_gear = 2011\nreverse = 2010\njump = 2001\n\
+         {jvs}\
          [chihiro.settings]\nfreeplay = true\nregion = 'ex'\ndimm_size = 'auto'\n\
          board_type = 'auto'\nforce_feedback = {ffb_on}\nffb_strength = {ffb_strength}\n\
          wheel_rotation = {wheel_rot}\nwheel_autocenter = true\n\
@@ -578,10 +588,7 @@ pub fn plan(
                 format!("{}\n", game.loader_path()),
             ));
             let layer = root.join(format!("layer-{}.yaml", game.slug));
-            files.push((
-                layer.clone(),
-                wal_layer(game, size, s.force_feedback, places.wal_port),
-            ));
+            files.push((layer.clone(), wal_layer(game, size, places.wal_port)));
             links.push((root.join("systemprofiles"), c.wal.join("systemprofiles")));
             links.push((root.join("dist/payloads"), c.wal.join("payloads")));
             if host == Host::Linux {
@@ -633,6 +640,13 @@ pub fn plan(
                 home.join("emu.cfg"),
                 flycast_cfg(size, s.fullscreen, Some(port)),
             ));
+            if let Some(w) = &places.wheel {
+                files.push((
+                    home.join("mappings")
+                        .join(wheel_map::flycast_mapping_file(&w.name)),
+                    wheel_map::flycast_mapping(w, wheel_map::FlycastShift::F355),
+                ));
+            }
             links.push((home.join(FLYCAST_EXE), c.flycast.join(FLYCAST_EXE)));
             for b in &places.bios {
                 if let Some(name) = b.file_name() {
@@ -654,6 +668,14 @@ pub fn plan(
                 config.join("flycast/emu.cfg"),
                 flycast_cfg(size, false, None),
             ));
+            if let Some(w) = &places.wheel {
+                files.push((
+                    config
+                        .join("flycast/mappings")
+                        .join(wheel_map::flycast_mapping_file(&w.name)),
+                    wheel_map::flycast_mapping(w, wheel_map::FlycastShift::F355),
+                ));
+            }
             for b in &places.bios {
                 if let Some(name) = b.file_name() {
                     links.push((data.join("flycast").join(name), b.clone()));
@@ -687,7 +709,7 @@ pub fn plan(
             let fullscreen = host == Host::Windows && s.fullscreen;
             files.push((
                 cfg_path.clone(),
-                xemu_toml(size, fullscreen, &image, &places.bios, s),
+                xemu_toml(size, fullscreen, &image, places, s, chihiro_game(game)),
             ));
             let program = match host {
                 Host::Linux => c.xemu.join(XEMU_PROGRAM),
@@ -777,10 +799,162 @@ mod tests {
             runtime: PathBuf::from("/d/runtimes").join(slug),
             wal_root: "/d/wal".into(),
             wheel: None,
+            direct_drive: false,
             bios: vec![],
             log_port: None,
             wal_port: WAL_PORT,
         }
+    }
+
+    fn pedal(axis: usize, rest: i16, peak: i16) -> Option<rea_launcher::wheel::PedalAxis> {
+        Some(rea_launcher::wheel::PedalAxis { axis, rest, peak })
+    }
+
+    /// A Fanatec CSL DD with the pedals on its base, as the shared
+    /// wheel.ini of rea-launcher-sdk#5 calibrates it (SDL numbering): the
+    /// pedals rest at +32767 and travel down, the accelerator stopping at
+    /// -21488.
+    fn csl_dd() -> EmuWheel {
+        EmuWheel {
+            name: "FANATEC Wheel".into(),
+            guid: "03001464b70e00002000000000000000".into(),
+            path: "/dev/input/event7".into(),
+            steer_axis: 0,
+            gas: pedal(1, 32767, -21488),
+            brake: pedal(4, 32767, -32768),
+            start: Some(9),
+            coin: Some(8),
+            gear_up: Some(1),
+            gear_down: Some(0),
+            face: [Some(2), Some(3), Some(4), Some(5)],
+        }
+    }
+
+    fn with_wheel(slug: &str, s: &Settings, dd: bool) -> Plan {
+        let g = crate::catalog::by_slug(slug).unwrap();
+        let places = Places {
+            wheel: Some(csl_dd()),
+            direct_drive: dd,
+            ..places(slug)
+        };
+        plan(g, &places, &comps(), s, "eth0", false, Host::Linux).unwrap()
+    }
+
+    /// rea-teknoparrot-sega-series#7: F355 on Flycast gets the player's
+    /// wheel as an arcade mapping, from the calibration.
+    #[test]
+    fn flycast_gets_the_calibrated_wheel_as_its_arcade_mapping() {
+        let p = with_wheel("f355", &Settings::default(), true);
+        let (at, map) = p
+            .files
+            .iter()
+            .find(|(f, _)| f.ends_with("flycast/mappings/SDL_FANATEC Wheel_arcade.cfg"))
+            .expect("the mapping is written");
+        assert!(at.starts_with("/d/runtimes/f355"), "{at:?}");
+        for line in [
+            "bind0 = 0-:btn_analog_left\n",
+            "bind1 = 0+:btn_analog_right\n",
+            "bind2 = 1+:btn_trigger_right\n",
+            "bind3 = 4+:btn_trigger_left\n",
+            "triggers = 1~,4~\n",
+        ] {
+            assert!(map.contains(line), "{line}in\n{map}");
+        }
+        let bare = plan_for(
+            GameId::F355Challenge2,
+            &Settings::default(),
+            false,
+            Host::Linux,
+        );
+        assert!(
+            !bare
+                .files
+                .iter()
+                .any(|(f, _)| f.to_string_lossy().contains("mappings"))
+        );
+    }
+
+    /// rea-teknoparrot-sega-series#8: xemu's Chihiro JVS keys are the
+    /// wheel's own axes, only the game's own subsection is written, and the
+    /// wheel is bound to port 1 by its identity now.
+    #[test]
+    fn xemu_gets_the_wheels_codes_and_only_the_games_section() {
+        let or2 = file(
+            &with_wheel("or2sp", &Settings::default(), false),
+            "xemu.toml",
+        )
+        .to_string();
+        for line in [
+            "steer_left = 5001\n",
+            "steer_right = 5002\n",
+            "gas = 6003\n",
+            "brake = 6009\n",
+            "[chihiro.jvs.or2]\n",
+            "port1 = '03001464b70e00002000000000000000#/dev/input/event7'\n",
+        ] {
+            assert!(or2.contains(line), "{line}in\n{or2}");
+        }
+        assert!(
+            !or2.contains("[chihiro.jvs.ctx]") && !or2.contains("= 3012"),
+            "{or2}"
+        );
+        let ctx = file(
+            &with_wheel("cthr", &Settings::default(), false),
+            "xemu.toml",
+        )
+        .to_string();
+        assert!(ctx.contains("[chihiro.jvs.ctx]") && !ctx.contains("[chihiro.jvs.or2]"));
+        let pad = file(
+            &plan_for(GameId::OutRun2Sp, &Settings::default(), false, Host::Linux),
+            "xemu.toml",
+        )
+        .to_string();
+        assert!(
+            pad.contains("gas = 3012\n") && !pad.contains("[input.bindings]"),
+            "{pad}"
+        );
+    }
+
+    /// rea-teknoparrot-sega-series#6: an unset strength is half on a
+    /// direct-drive base; a strength the player set is kept.
+    #[test]
+    fn xemu_force_feedback_is_half_on_a_direct_drive_wheel_until_set() {
+        let unset = file(
+            &with_wheel("or2sp", &Settings::default(), true),
+            "xemu.toml",
+        )
+        .to_string();
+        assert!(unset.contains("ffb_strength = 50\n"), "{unset}");
+        let geared = file(
+            &with_wheel("or2sp", &Settings::default(), false),
+            "xemu.toml",
+        )
+        .to_string();
+        assert!(geared.contains("ffb_strength = 100\n"));
+        let set = Settings {
+            force_feedback: Some(80),
+            ..Settings::default()
+        };
+        assert!(
+            file(&with_wheel("or2sp", &set, true), "xemu.toml")
+                .to_string()
+                .contains("ffb_strength = 80\n")
+        );
+    }
+
+    #[test]
+    fn lindbergh_reads_a_csl_dd_resting_high_as_inverted_axes() {
+        let ini = file(
+            &with_wheel("or2sdx", &Settings::default(), false),
+            "controls.ini",
+        )
+        .to_string();
+        assert!(
+            ini.contains("P1_Gas = GC0_AXIS_RIGHTTRIGGER, JOY0_AXIS_1_INVERTED\n"),
+            "{ini}"
+        );
+        assert!(ini.contains("P1_Brake = GC0_AXIS_LEFTTRIGGER, JOY0_AXIS_4_INVERTED\n"));
+        assert!(ini.contains("GearDown = KEY_Z, GC0_BUTTON_LEFTSHOULDER, JOY0_BUTTON_0\n"));
     }
 
     fn plan_for(id: GameId, s: &Settings, headless: bool, host: Host) -> Plan {
@@ -874,12 +1048,14 @@ mod tests {
         let pad_only = lindbergh_controls(None);
         assert!(pad_only.contains("P1_Steer = GC0_AXIS_LEFTX\n"));
         assert!(!pad_only.contains("JOY0") && !pad_only.contains("ControllerGUIDs"));
-        let w = LindberghWheel {
+        let w = EmuWheel {
             guid: "030000006d04000067c2000011010000".into(),
             steer_axis: 0,
-            gas: Some((2, true)),
-            brake: Some((3, false)),
-            paddles: Some((4, 5)),
+            gas: pedal(2, 32767, -32768),
+            brake: pedal(3, -32768, 32767),
+            gear_up: Some(4),
+            gear_down: Some(5),
+            ..EmuWheel::default()
         };
         let mut places = places("or2sdx");
         places.wheel = Some(w.clone());
@@ -928,7 +1104,7 @@ mod tests {
         ] {
             let s = Settings {
                 render: want,
-                force_feedback: 150,
+                force_feedback: Some(150),
                 ..Settings::default()
             };
             let p = plan_for(GameId::SegaRally3, &s, false, Host::Linux);
@@ -938,7 +1114,8 @@ mod tests {
                 layer.contains(&format!("WAL_EUROPAR_RESOLUTION: \"{got}\"")),
                 "{layer}"
             );
-            assert!(layer.contains("WAL_EUROPAR_FFB: \"150\""), "{layer}");
+            // the strength is applied once, by the input thread
+            assert!(layer.contains("WAL_EUROPAR_FFB: \"100\""), "{layer}");
             assert!(layer.contains("WAL_EUROPAR_FREEPLAY: \"1\""), "{layer}");
         }
     }
@@ -1158,7 +1335,7 @@ mod tests {
         ];
         let s = Settings {
             render: Some(Size::new(3840, 2160)),
-            force_feedback: 120,
+            force_feedback: Some(120),
             ..Settings::default()
         };
         let p = plan(g, &pl, &comps(), &s, "eth0", false, Host::Linux).unwrap();

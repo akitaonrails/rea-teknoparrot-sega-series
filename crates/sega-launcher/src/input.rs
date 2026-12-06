@@ -1,15 +1,15 @@
 //! What this launcher hands the SDK's input thread
 //! (`rea_launcher_native::feeder`): the cabinets' stick lines for
 //! windowsarcadeloader ([`Cabinet`] as a [`Wire`]), the player's wheel
-//! options ([`tuning`]), and the wheel lindbergh-loader reads itself
-//! ([`lindbergh_wheel`]).
+//! options ([`tuning`]), and the wheel the emulators read themselves
+//! ([`emu_wheel`]).
 
 use rea_launcher::hub::HubPaths;
 use rea_launcher::hub::bindings::Bindings;
-use rea_launcher::wheel::{PedalAxis, Source, WheelProfile};
+use rea_launcher::hub::wheel_map::EmuWheel;
+use rea_launcher::wheel::{Source, WheelProfile, known};
 use rea_launcher_native::feeder::{self, Frame, InputService, Tuning, Wire};
 use sega_core::input::{Button, Cabinet, StickLayout, default_pad_map};
-use sega_core::launch::LindberghWheel;
 use sega_core::settings::Settings;
 
 /// The player's pad layout: the cabinets', with the changes saved in the
@@ -56,21 +56,30 @@ impl Wire for Stick {
     }
 }
 
-/// The player's wheel and pad options for one run.
+/// The player's wheel and pad options for one run. An unset force
+/// feedback strength is the game's own, or half of it on a direct-drive
+/// base (the SDK's default: rea-teknoparrot-sega-series#6); a strength the
+/// player set plays on every wheel.
 pub fn tuning(s: &Settings) -> Tuning {
     Tuning {
         deadzone: s.deadzone_fraction(),
         lock: s.steering_lock,
         ffb_gain: s.force_feedback_gain(),
+        direct_drive_gain: match s.force_feedback {
+            Some(_) => None,
+            None => Tuning::default().direct_drive_gain,
+        },
     }
 }
 
-/// The first wheel SDL sees, as lindbergh-loader reads it (a short look
-/// before the game starts; `None` while the input thread holds SDL).
-pub fn lindbergh_wheel(paths: &HubPaths) -> Option<LindberghWheel> {
+/// The wheel SDL sees, for the emulators that open it themselves
+/// (lindbergh-loader, Flycast, xemu): its calibration from `wheel.ini`
+/// (the data folder's, else the shared one; else the SDK's guess), its
+/// paddles from the saved gear buttons (else the known model's), and
+/// whether it is a direct-drive base. A short look before the game
+/// starts; `None` while the input thread holds SDL, or without a wheel.
+pub fn emu_wheel(paths: &HubPaths) -> Option<(EmuWheel, bool)> {
     let w = feeder::find_wheel_with_profile(Some(&paths.wheel_file()))?;
-    // a pedal resting at the top of its range reads backwards
-    let pedal = |p: Option<PedalAxis>| p.map(|a| (a.axis, a.rest > 0));
     let saved = [paths.wheel_file(), HubPaths::shared_wheel_file()]
         .into_iter()
         .find_map(|f| std::fs::read_to_string(f).ok())
@@ -79,18 +88,12 @@ pub fn lindbergh_wheel(paths: &HubPaths) -> Option<LindberghWheel> {
     let paddles = saved.and_then(|p| {
         let btn = |target: Button| {
             p.buttons.iter().find_map(|(b, bind)| {
-                (*b == target && bind.source == Source::Wheel).then_some(bind.button as u32)
+                (*b == target && bind.source == Source::Wheel).then_some(bind.button)
             })
         };
         btn(Button::GearUp).zip(btn(Button::GearDown))
     });
-    Some(LindberghWheel {
-        guid: w.guid,
-        steer_axis: w.steer_axis,
-        gas: pedal(w.gas),
-        brake: pedal(w.brake),
-        paddles,
-    })
+    Some((w.emu(paddles), known::direct_drive(w.vid, w.pid)))
 }
 
 #[cfg(test)]
@@ -102,14 +105,22 @@ mod tests {
     fn the_settings_reach_the_input_thread() {
         let s = Settings {
             steering_lock: SteeringLock::Degrees(540),
-            force_feedback: 50,
+            force_feedback: Some(50),
             deadzone: 10,
             ..Settings::default()
         };
         let t = tuning(&s);
         assert_eq!(t.lock, SteeringLock::Degrees(540));
         assert_eq!(t.ffb_gain, 0.5);
-        assert!((t.deadzone - 0.10).abs() < 1e-6);
+        assert_eq!(
+            t.gain_for(0x0eb7, 0x0020),
+            0.5,
+            "the player's 50 on a CSL DD"
+        );
+        // unset: the game's own on a geared wheel, half on a direct-drive one
+        let t = tuning(&Settings::default());
+        assert_eq!(t.gain_for(0x046d, 0xc24f), 1.0);
+        assert_eq!(t.gain_for(0x0eb7, 0x0020), 0.5);
     }
 
     #[test]

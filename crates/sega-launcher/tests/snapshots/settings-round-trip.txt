@@ -15,7 +15,7 @@ Settings {
     steering_lock: Degrees(
         270,
     ),
-    force_feedback: 100,
+    force_feedback: None,
     deadzone: 5,
 }
 -- saved unchanged
@@ -56,7 +56,8 @@ Settings {
 #steering_lock =
 
 # The strength of the wheel's force feedback, in percent of the game's; 0
-# turns it off.
+# turns it off. Unset: the game's own, or half of it on a direct-drive
+# wheel.
 # Values: 0 to 200.
 #force_feedback =
 
@@ -102,7 +103,8 @@ look = steam_deck
 steering_lock = 900
 
 # The strength of the wheel's force feedback, in percent of the game's; 0
-# turns it off.
+# turns it off. Unset: the game's own, or half of it on a direct-drive
+# wheel.
 # Values: 0 to 200.
 #force_feedback =
 
@@ -145,7 +147,7 @@ Settings {
     steering_lock: Degrees(
         270,
     ),
-    force_feedback: 100,
+    force_feedback: None,
     deadzone: 5,
 }
 -- saved unchanged
@@ -209,7 +211,8 @@ look = steam_deck<CR>
 #steering_lock =
 
 # The strength of the wheel's force feedback, in percent of the game's; 0
-# turns it off.
+# turns it off. Unset: the game's own, or half of it on a direct-drive
+# wheel.
 # Values: 0 to 200.
 #force_feedback =
 
@@ -232,7 +235,7 @@ Settings {
     steering_lock: Degrees(
         270,
     ),
-    force_feedback: 100,
+    force_feedback: None,
     deadzone: 5,
 }
 -- saved unchanged
@@ -273,7 +276,8 @@ Settings {
 #steering_lock =
 
 # The strength of the wheel's force feedback, in percent of the game's; 0
-# turns it off.
+# turns it off. Unset: the game's own, or half of it on a direct-drive
+# wheel.
 # Values: 0 to 200.
 #force_feedback =
 
@@ -319,7 +323,8 @@ look = steam_deck
 steering_lock = 900
 
 # The strength of the wheel's force feedback, in percent of the game's; 0
-# turns it off.
+# turns it off. Unset: the game's own, or half of it on a direct-drive
+# wheel.
 # Values: 0 to 200.
 #force_feedback =
 

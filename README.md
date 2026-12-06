@@ -118,7 +118,7 @@ first and the other flags win; any picture flag makes the look Custom.
 | Sharpness | `--sharpness 0-20` | FSR and NVIDIA Image Scaling sharpness (0 is sharpest) |
 | Full screen | `--fullscreen on\|off` | Full screen or a window |
 | Steering lock | `--steering-lock 180\|270\|360\|540\|900\|full` | How far your wheel turns lock to lock in the game |
-| Force feedback | `--force-feedback 0-200` | The wheel's force, in percent of the game's |
+| Force feedback | `--force-feedback 0-200` | The wheel's force, in percent of the game's; Auto (unset, one step below Off) is the game's own, or 50 % on a direct-drive wheel |
 | Stick dead zone | `--deadzone 0-30` | How far a stick moves before the car steers |
 
 Other commands: `--list` (what was found; works while the window is open),
@@ -143,6 +143,17 @@ name.
   and every message is also in `launcher.log`.
 - **The wheel turns the wrong way or too far**: set the steering lock in
   Settings, and turn off your wheel software's own lock.
+- **A direct-drive wheel (Fanatec CSL DD / GT DD Pro, MOZA, Simucube…)
+  shakes from side to side when you let go**: the cabinets' force feedback
+  was made for a weak geared motor. With Force feedback on Auto the
+  launcher plays it at 50 % on a direct-drive base; if it still shakes,
+  lower it further (30–40 %), or widen the steering lock: at 270° on a
+  1080° wheel every degree you turn is four in the game, so the game's
+  centring spring feels four times as stiff. Turn down your wheel
+  software's own damper and spring only if the game still oscillates.
+- **The pedals do nothing or stop short**: calibrate them in the Controls
+  tab; the calibration (`wheel.ini`) is what lindbergh-loader, Flycast
+  and xemu are given too.
 - Anything else: [open a bug report](https://github.com/akitaonrails/rea-teknoparrot-sega-series/issues/new?template=bug-report.yml)
   with the game's `session.log`.
 
@@ -158,7 +169,8 @@ name.
   boot; the launcher then starts the game again by itself, so the first
   start can take a minute or two. The Windows version was tried under Wine
   only, not yet on Windows itself.
-  Wheels aren't set up for it yet; use a pad or the keyboard.
+  A wheel is given to Flycast as an arcade mapping made from your
+  calibration; it has not been tried with a real wheel yet.
 - OutRun 2 SP SDX runs only in the Linux version (it's a Linux game).
 - No wheel has been tried on hardware yet.
 

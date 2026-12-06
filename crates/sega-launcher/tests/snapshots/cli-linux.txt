@@ -520,7 +520,8 @@ render = 1920x1080
 steering_lock = 900
 
 # The strength of the wheel's force feedback, in percent of the game's; 0
-# turns it off.
+# turns it off. Unset: the game's own, or half of it on a direct-drive
+# wheel.
 # Values: 0 to 200.
 #force_feedback =
 

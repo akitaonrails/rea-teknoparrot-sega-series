@@ -6,6 +6,34 @@ All notable changes to this launcher. The format follows
 
 ## Unreleased
 
+### Fixed
+
+- F355 Challenge 2 (Flycast) reads the player's wheel: the launcher writes
+  Flycast's arcade mapping for it from `wheel.ini` (steering, accelerator
+  and brake as full-axis triggers in the direction they press, the shift
+  paddles, Start and Coin) before every start (#7).
+- OutRun 2 SP and Crazy Taxi (xemu Chihiro) read a racing wheel: with a
+  wheel, `[chihiro.jvs]` is made from its calibrated axes and buttons
+  instead of gamepad codes the wheel never sends, only the game's own
+  subsection is written, and the wheel is bound to port 1 by its GUID and
+  device path at every start (#8).
+- OutRun 2 SP SDX (lindbergh-loader) takes its pedals from the
+  calibration in `wheel.ini` (shared one included), so a centred pedal
+  reads its half and a pedal resting high reads inverted.
+- Direct-drive wheels: Force feedback has a new Auto value, the default,
+  that plays the game's force at 50 % on a direct-drive base (Fanatec CSL
+  DD / GT DD Pro, MOZA, PXN VD, Simucube) and 100 % on others; a strength
+  you set is kept on every wheel. README: what to do when a direct-drive
+  wheel oscillates (#6).
+- SEGA Rally 3, Racing Classic and Daytona: the force feedback strength
+  was applied twice (by windowsarcadeloader and again by the launcher), so
+  50 % played as 25 % and 150 % as up to 225 %; it is applied once now.
+
+### Changed
+
+- Needs rea-launcher-sdk with `hub::wheel_map` and
+  `feeder::Tuning::direct_drive_gain` (unreleased; the next SDK tag).
+
 ## 0.7.8 - 2026-12-04
 
 ### Added
