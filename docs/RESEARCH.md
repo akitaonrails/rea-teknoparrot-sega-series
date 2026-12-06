@@ -88,6 +88,82 @@ partitions and the Xbox BIOS, but not the three EEPROMs.
 
 Steering lock defaults to 270°, the cabinets' (SDK `SteeringLock::DEFAULT`).
 
+### 5.1 Why a direct-drive base oscillated (#6), and how Wanszai's wrappers shape force feedback
+
+Tags: **[C]** confirmed from code, **[I]** inferred, **[U]** unknown. No
+CSL DD and no Windows machine were available: nothing below was seen on
+the real wheel.
+
+**Our path, SEGA Rally 3 and Daytona Championship USA [C]**
+(windowsarcadeloader `payload-common/src/port_ffb.rs` at our pin, SDK
+`wal.rs`, `feeder.rs`, `sdl/haptic.rs` at v0.13.0):
+
+- The game writes one byte per force change to its parallel port (SR3:
+  port 0x1020, Daytona through the Shell's InpWrapper: 0x378): a 4-bit
+  magnitude, 15 steps, and a direction bit. The payload samples the byte
+  every 4 ms and sends `out 0 1 <±10000>` (a constant force) on change.
+  It never sends a spring, damper or friction for these games.
+- The launcher read that line, scaled it by the strength and played it as
+  an SDL constant force (autocentre off, gain 100); the damper effect only
+  followed a game's spring output (none here) and friction was never set.
+  So the wheel got a bare constant force, nothing else.
+- The game's force is its reaction to the steering *it read*: the
+  centring is closed through the launcher's 4 ms read, the pipe, the
+  game's 60 Hz frame, the 4 ms sampler and the pipe back: about 15–35 ms
+  [I]. A spring that acts that late, with no damping, feeds energy into
+  the wheel on every swing, at any strength [I: the plant model in the
+  SDK's `ffb` tests, with assumed CSL DD numbers, rocks lock to lock at
+  25, 50 and 100 %]. The cabinet's geared motor and heavy column damped
+  it (the same model is still with cabinet numbers). The 270° lock on a
+  1080° base makes the centring 4× stiffer, which makes it worse but is
+  not the cause.
+
+**Wanszai's Daytona USA 2 0.0.18 (PC, `daytona2.exe`, studied with rizin
+on a scratch copy; its Scud Race build has the same `ffb2.c`) [C unless
+tagged]:**
+
+- Two models (menu FFB MODE): LEGACY plays the emulated drive board;
+  MODERN computes forces from the car (self-aligning torque, drift, kerbs,
+  impacts...).
+- A haptic thread at 500 Hz (period 2 ms), backed off to 250 Hz when an
+  update costs too much; constant updates are spaced at least 4× their
+  average cost apart.
+- LEGACY: the board's centring command is played by default as a
+  constant force computed in the haptic thread from the wheel position
+  read that tick (`ffb_legacy_spring=const`; log: "centring is emulated as
+  a constant force proportional to -steer * spring";
+  `ffb_legacy_k_spring` 1.0), plus a damper (`ffb_legacy_damper` 0.05).
+  So the centring loop is closed at 500 Hz in the wrapper, never through
+  the game's frame. `ffb_legacy_spring=effect` uses the device's spring
+  instead.
+- MODERN profile defaults (knob table `prof.*` with min/max, defaults in
+  `reference_gains`): damper 0.05 stopped → 0.30 at 200 km/h
+  (`damper_lo/hi/kmh`; the menu's `damping` 0.5 scales it [I]), friction
+  0.04, centre 0.1, impact max 0.9 decaying in 0.12 s, drift max 0.45 with
+  a deadband of 16 (the drift rate's units [I]), max force 1.0.
+- Slew limit on the constant force: `slew_rate[]` = 8, 16, 40 full
+  scales a second, chosen by the `slew` setting (default 1: 16, a full
+  swing in about 60 ms); `dt` clamped to 0.25 s; the result clamped to
+  ±max force.
+- Re-sent only on change: the constant force when it moves by more than
+  0.002 of full scale (else again after 100 ms); damper and friction when
+  they move by more than 5 %. Level = force × −32767 (SDL's direction
+  convention), negated by Invert. Everything stops after 400 ms without a
+  game field.
+- A "gate" holds the force to 30 % of full scale for 0.5 s after some
+  state changes (its trigger [U]).
+
+**What we take [I]:** we cannot move the game's centring into our thread
+as LEGACY does (the port byte is the sum of everything the game wants), so
+the fix keeps the game's force and does what MODERN does around it: a 16
+full-scale/s slew, friction 0.04, and a damper always under it — 0.05 on
+geared wheels, 0.30 (Wanszai's top-speed value) on direct-drive bases,
+both scaled with the strength (SDK `ffb::Shaping`, v0.14.0). No centre
+deadband: the wrappers have none on centring, and the game's own 15 steps
+already leave about ±9° of the 270° lock with no force. Unknown [U]: the
+CSL DD's damper scaling under DirectInput, its own default damping, and
+the real latency on Windows.
+
 ## 6. Owner decisions
 
 | # | Decision | Date |

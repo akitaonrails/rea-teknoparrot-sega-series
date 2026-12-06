@@ -144,13 +144,20 @@ name.
 - **The wheel turns the wrong way or too far**: set the steering lock in
   Settings, and turn off your wheel software's own lock.
 - **A direct-drive wheel (Fanatec CSL DD / GT DD Pro, MOZA, Simucube…)
-  shakes from side to side when you let go**: the cabinets' force feedback
-  was made for a weak geared motor. With Force feedback on Auto the
-  launcher plays it at 50 % on a direct-drive base; if it still shakes,
-  lower it further (30–40 %), or widen the steering lock: at 270° on a
-  1080° wheel every degree you turn is four in the game, so the game's
-  centring spring feels four times as stiff. Turn down your wheel
-  software's own damper and spring only if the game still oscillates.
+  shakes from side to side when you let go**: SEGA Rally 3 and Daytona
+  centre the wheel themselves, 60 times a second and a few hundredths of
+  a second late; the cabinets' heavy geared motors damped that, a
+  direct-drive base doesn't, so it rocks from lock to lock at any
+  strength. The launcher now always puts a damper and a little friction
+  under the game's force (stronger on a direct-drive base) and smooths its
+  steps, as Wanszai's arcade wrappers do; with Force feedback on Auto it
+  also plays at 50 % on a direct-drive base. If it still shakes, tell us
+  (with `launcher.log`), and meanwhile raise your base's own damper
+  (Fanatec's NDP, natural damper, in its tuning menu) rather than lowering
+  it, or widen the steering lock: at 270° on a 1080° wheel every degree
+  you turn is four in the game, so the game's centring feels four times
+  as stiff. A wheel feels a little heavier than before: that is the
+  damper.
 - **The pedals do nothing or stop short**: calibrate them in the Controls
   tab; the calibration (`wheel.ini`) is what lindbergh-loader, Flycast
   and xemu are given too.

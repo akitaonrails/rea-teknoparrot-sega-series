@@ -59,7 +59,11 @@ impl Wire for Stick {
 /// The player's wheel and pad options for one run. An unset force
 /// feedback strength is the game's own, or half of it on a direct-drive
 /// base (the SDK's default: rea-teknoparrot-sega-series#6); a strength the
-/// player set plays on every wheel.
+/// player set plays on every wheel. The game's forces are shaped as the
+/// SDK does by default (slew limit, damper and friction floor, a stronger
+/// damper on a direct-drive base) whatever the strength: SEGA Rally 3 and
+/// Daytona centre the wheel themselves, a spring that arrives late, which
+/// rocks an undamped direct-drive base at any strength (#6).
 pub fn tuning(s: &Settings) -> Tuning {
     Tuning {
         deadzone: s.deadzone_fraction(),
@@ -69,6 +73,7 @@ pub fn tuning(s: &Settings) -> Tuning {
             Some(_) => None,
             None => Tuning::default().direct_drive_gain,
         },
+        ..Tuning::default()
     }
 }
 
@@ -121,6 +126,21 @@ mod tests {
         let t = tuning(&Settings::default());
         assert_eq!(t.gain_for(0x046d, 0xc24f), 1.0);
         assert_eq!(t.gain_for(0x0eb7, 0x0020), 0.5);
+    }
+
+    /// #6: the game's forces are damped on a CSL DD whatever the strength
+    /// the player chose (strength alone does not stop the oscillation).
+    #[test]
+    fn a_direct_drive_base_gets_the_damped_shaping_at_any_strength() {
+        use rea_launcher::ffb::Shaping;
+        for force_feedback in [None, Some(30), Some(100), Some(200)] {
+            let t = tuning(&Settings {
+                force_feedback,
+                ..Settings::default()
+            });
+            assert_eq!(t.shaping_for(0x0eb7, 0x0020), Shaping::DIRECT_DRIVE);
+            assert_eq!(t.shaping_for(0x046d, 0xc24f), Shaping::GEARED);
+        }
     }
 
     #[test]

@@ -6,6 +6,17 @@ All notable changes to this launcher. The format follows
 
 ## Unreleased
 
+### Fixed
+
+- SEGA Rally 3 and Daytona Championship USA no longer rock a direct-drive
+  wheel (Fanatec CSL DD…) from lock to lock: the games centre the wheel
+  themselves, a few hundredths of a second late, and the launcher played
+  that as a bare constant force with no damping, which oscillates at any
+  strength. The game's force is now smoothed and played over a damper and
+  a little friction, stronger on a direct-drive base, as Wanszai's arcade
+  wrappers do (rea-launcher-sdk `ffb::Shaping`). README: the direct-drive
+  note says to raise the base's own damper, not lower it (#6).
+
 ## 0.8.0 - 2026-12-06
 
 ### Fixed
