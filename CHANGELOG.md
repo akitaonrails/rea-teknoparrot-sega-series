@@ -6,6 +6,14 @@ All notable changes to this launcher. The format follows
 
 ## Unreleased
 
+### Changed
+
+- Updated bundled Linux Wine runner to GE-Proton 11-17
+  ([#9](https://github.com/akitaonrails/rea-teknoparrot-sega-series/issues/9)).
+- Switched `flycast`, `flycast-win`, `xemu` and `xemu-win` in
+  `packaging/upstream-watch.txt` to platform-specific wildcard patterns so new
+  upstream releases match their exact platform archive directly.
+
 ## 0.8.1 - 2026-12-06
 
 ### Fixed
