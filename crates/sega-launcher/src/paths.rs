@@ -7,7 +7,7 @@
 //!   profile layers), `launcher.log`;
 //! - components (`$SEGA_COMPONENTS`, else `components/` beside the
 //!   program): `lindbergh/` (Linux), `wal/`, `runner/`, `winetricks`,
-//!   `directx/` (Linux), `flycast/`, `art/`.
+//!   `directx/` (Linux), `flycast/`, `xbased/`, `art/`.
 
 use std::path::{Path, PathBuf};
 
@@ -24,17 +24,17 @@ pub fn dirs() -> HubDirs {
     }
 }
 
-/// The player's BIOS folder: MAME's `chihiro` files, F355's
-/// `f355bios.zip` (at the top or in a `chihiro`, `dc` or `naomi` folder, as
-/// EmuDeck keeps them). 0.1.0 called it `chihiro_bios`.
+/// The player's BIOS folder: F355's `f355bios.zip` (at the top or in a
+/// `dc`, `naomi` or `chihiro` folder, as EmuDeck keeps them). 0.1.0 called
+/// the key `chihiro_bios`.
 pub const BIOS: PathField = PathField {
     key: "bios",
     aliases: &["chihiro_bios"],
     kind: PathKind::Folder,
     flag: "--bios",
     flag_aliases: &["--chihiro-bios"],
-    help: "your BIOS folder (Chihiro files, f355bios.zip)",
-    heading: "BIOS folder, needed for OutRun 2 SP, Crazy Taxi High Roller and F355 Challenge 2",
+    help: "your BIOS folder (f355bios.zip)",
+    heading: "BIOS folder, needed for F355 Challenge 2",
     label: "BIOS folder",
     placeholder: "/path/to/bios",
     button: "Use BIOS",
@@ -69,7 +69,7 @@ pub fn components(p: &HubPaths) -> Components {
         winetricks: c.join("winetricks"),
         directx: c.join("directx"),
         flycast: c.join("flycast"),
-        xemu: c.join("xemu"),
+        xbased: c.join("xbased"),
         // Flycast starts F355's boards through this program
         launcher: std::env::current_exe().unwrap_or_else(|_| "sega-launcher".into()),
     }
@@ -89,6 +89,7 @@ mod tests {
         let c = components(&p);
         assert_eq!(c.lindbergh, Path::new("/pkg/components/lindbergh"));
         assert_eq!(c.directx, Path::new("/pkg/components/directx"));
+        assert_eq!(c.xbased, Path::new("/pkg/components/xbased"));
         assert_eq!(wal_root(&p), Path::new("/d/wal"));
     }
 

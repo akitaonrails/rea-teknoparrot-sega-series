@@ -9,9 +9,8 @@ use std::path::{Path, PathBuf};
 
 use crate::catalog::{Game, GameId, Host, Route};
 use crate::input::StickLayout;
-use rea_launcher::gamescope::{Crt, Picture, Size, fit};
-use rea_launcher::hub::wheel_map::{self, ChihiroGame, EmuWheel};
-use rea_launcher::wheel::SteeringLock;
+use rea_launcher::gamescope::{Crt, Picture, Size, Upscaler, fit};
+use rea_launcher::hub::wheel_map::{self, EmuWheel};
 
 use crate::settings::Settings;
 
@@ -74,9 +73,9 @@ pub struct Components {
     /// Flycast: on Linux its AppImage unpacked ([`FLYCAST_PROGRAM`] and the
     /// libraries beside it), on Windows its one program ([`FLYCAST_EXE`]).
     pub flycast: PathBuf,
-    /// xemu's Chihiro fork (`Tovarichtch/xemu`): on Linux its AppImage unpacked
-    /// ([`XEMU_PROGRAM`]), on Windows its program ([`XEMU_EXE`]).
-    pub xemu: PathBuf,
+    /// xbased (`crazyriddler/xbased`): [`XBASED_PROGRAM`] on Linux,
+    /// [`XBASED_EXE`] on Windows, with its shaders, mods, cheats and fonts.
+    pub xbased: PathBuf,
     /// This launcher's own program: Flycast starts each NAOMI board through
     /// it ([`flycast_board`]).
     pub launcher: PathBuf,
@@ -90,11 +89,11 @@ pub const FLYCAST_PROGRAM: &str = "usr/bin/flycast";
 /// gets its own copy.
 pub const FLYCAST_EXE: &str = "flycast.exe";
 
-/// xemu's program inside [`Components::xemu`] on Linux.
-pub const XEMU_PROGRAM: &str = "usr/bin/xemu";
+/// xbased's program inside [`Components::xbased`] on Linux.
+pub const XBASED_PROGRAM: &str = "xbased";
 
-/// xemu's program inside [`Components::xemu`] on Windows.
-pub const XEMU_EXE: &str = "xemu.exe";
+/// xbased's program inside [`Components::xbased`] on Windows.
+pub const XBASED_EXE: &str = "xbased.exe";
 
 /// The variable that makes the launcher's program start a Flycast board
 /// (its value: Flycast's program) instead of the launcher.
@@ -118,12 +117,14 @@ pub const DIRECTX_REDIST: &str = "directx9/directx_Jun2010_redist.exe";
 /// Where the launcher keeps per-game state.
 #[derive(Debug, Clone)]
 pub struct Places {
+    /// The player's read-only game folder (`Entry::dir`), opened directly by xbased.
+    pub game_dir: PathBuf,
     /// The game's runtime folder.
     pub runtime: PathBuf,
     /// windowsarcadeloader's root (shared by every Windows game: prefix, links).
     pub wal_root: PathBuf,
     /// The player's wheel with its calibration (`wheel.ini`), for the
-    /// emulators that read it themselves: lindbergh-loader, Flycast, xemu.
+    /// emulators that read it themselves: lindbergh-loader and Flycast.
     pub wheel: Option<EmuWheel>,
     /// That wheel is a direct-drive base: an unset force feedback strength
     /// is then half the game's ([`Settings::ffb_percent`]).
@@ -283,60 +284,10 @@ const F355_BIOS: &[BiosSpec] = &[BiosSpec {
     optional: false,
 }];
 
-const CHIHIRO_BIOS_NET: &[BiosSpec] = &[
-    BiosSpec {
-        key: "bios",
-        names: &["chihiro_xbox_bios.bin"],
-        optional: false,
-    },
-    BiosSpec {
-        key: "mediaboard",
-        names: &["fpr21042_m29w160et.bin", "fpr-23887_29lv160te.ic4"],
-        optional: false,
-    },
-    BiosSpec {
-        key: "ic10",
-        names: &["ic10_g24lc64", "ic10_g24lc64.bin"],
-        optional: false,
-    },
-    BiosSpec {
-        key: "ic11",
-        names: &["ic11_24lc024.bin"],
-        optional: false,
-    },
-    BiosSpec {
-        key: "pc20",
-        names: &["pc20_g24lc64.bin"],
-        optional: false,
-    },
-    BiosSpec {
-        key: "net_firmware",
-        names: &["ver1305.bin"],
-        optional: false,
-    },
-];
-
-const CHIHIRO_BIOS_OPT_NET: &[BiosSpec] = &[
-    CHIHIRO_BIOS_NET[0],
-    CHIHIRO_BIOS_NET[1],
-    CHIHIRO_BIOS_NET[2],
-    CHIHIRO_BIOS_NET[3],
-    CHIHIRO_BIOS_NET[4],
-    BiosSpec {
-        key: "net_firmware",
-        names: &["ver1305.bin"],
-        optional: true,
-    },
-];
-
 /// The BIOS files a game needs from the player's BIOS folder.
 pub fn bios_specs(game: &Game) -> &'static [BiosSpec] {
     match game.route {
         Route::Flycast { .. } => F355_BIOS,
-        Route::Xemu { net_firmware: true } => CHIHIRO_BIOS_NET,
-        Route::Xemu {
-            net_firmware: false,
-        } => CHIHIRO_BIOS_OPT_NET,
         _ => &[],
     }
 }
@@ -416,127 +367,24 @@ pub fn flycast_cfg(size: Size, fullscreen: bool, log_port: Option<u16>) -> Strin
     s
 }
 
-/// Formats `path` as a TOML basic string, safe for spaces, apostrophes and
-/// Windows backslashes.
-fn toml_path(path: &Path) -> String {
-    let raw = path.to_string_lossy();
-    let mut out = String::with_capacity(raw.len() + 2);
-    out.push('"');
-    for ch in raw.chars() {
-        match ch {
-            '\\' => out.push_str("\\\\"),
-            '"' => out.push_str("\\\""),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
-
-/// xemu's `display.window.startup_size` is an enum of fixed sizes; pick the
-/// closest 4:3 / 16:9 entry that fits `size`.
-fn xemu_startup_size(size: Size) -> &'static str {
-    if size.h >= 1920 {
-        "2560x1920"
-    } else if size.h >= 1440 {
-        "2560x1440"
-    } else if size.h >= 1080 {
-        "1920x1080"
-    } else if size.h >= 960 {
-        "1280x960"
-    } else {
-        "640x480"
-    }
-}
-
-/// The Chihiro game a slug is, for its own `[chihiro.jvs.<profile>]` keys.
-pub fn chihiro_game(game: &Game) -> ChihiroGame {
-    match game.id {
-        GameId::OutRun2Sp => ChihiroGame::OutRun2,
-        GameId::CrazyTaxi => ChihiroGame::CrazyTaxi,
-        _ => ChihiroGame::Other,
-    }
-}
-
-/// xemu's `xemu.toml` for a Sega Chihiro game (`Tovarichtch/xemu`),
-/// written whole before every start, so nothing xemu saved from an
-/// earlier run (a device binding captured in another wheel mode or HID
-/// collection) outlives it.
-///
-/// Chihiro JVS defaults to keyboard scancodes in xemu. With the player's
-/// wheel (`wheel`, from `wheel.ini`) its keys are the wheel's raw axes and
-/// buttons (`wheel_map::chihiro_jvs`: steering half axes, the pedals by
-/// the way they are pressed) and the wheel is bound to port 1 by its
-/// identity now (`[input.bindings]`); without one, the standard SDL
-/// gamepad on port 1. Only `game`'s own subsection is written.
-/// `places.direct_drive`: an unset force feedback strength is half the
-/// game's.
-pub fn xemu_toml(
-    size: Size,
-    fullscreen: bool,
-    image: &Path,
-    places: &Places,
-    s: &Settings,
-    game: ChihiroGame,
-) -> String {
-    let (bios, wheel, direct_drive) = (&places.bios, places.wheel.as_ref(), places.direct_drive);
-    let scale = (size.h / 480).clamp(1, 10);
-    let startup = xemu_startup_size(size);
-    let wheel_rot = match s.steering_lock {
-        SteeringLock::Full => 0,
-        SteeringLock::Degrees(d) => u32::from(d),
+/// xbased's `xbased.ini` for a Sega Chihiro game (`crazyriddler/xbased`),
+/// written whole before every start: internal render scale from `size`,
+/// single-window presentation (`frame=0`), 4:3 cabinet aspect, DIMM RAM
+/// loading speed (`devtime=0`), and offline network (`net=off`). Controls
+/// and motor-board force feedback flow over `--input-pipe`.
+pub fn xbased_ini(size: Size, fullscreen: bool, s: &Settings) -> String {
+    let scale = size.h.div_ceil(480).clamp(1, 8);
+    let upscale = match s.upscaler {
+        Upscaler::Fsr | Upscaler::Nis => "fsr",
+        _ => "bilinear",
     };
-    let ffb_strength = s.ffb_percent(direct_drive);
-    let ffb_on = ffb_strength > 0;
-    let bindings = wheel.map_or(String::new(), |w| {
-        format!(
-            "[input.bindings]\nport1_driver = 'usb-xbox-gamepad'\nport1 = '{}'\n",
-            w.xemu_identity().replace('\'', "")
-        )
-    });
-    let jvs = wheel_map::chihiro_jvs(wheel, game);
-    let rom = |names: &[&str]| -> Option<&Path> {
-        bios.iter()
-            .find(|p| {
-                p.file_name()
-                    .and_then(|n| n.to_str())
-                    .is_some_and(|n| names.iter().any(|want| n.eq_ignore_ascii_case(want)))
-            })
-            .map(PathBuf::as_path)
-    };
-    let mut out = format!(
+    let aniso = if scale > 1 { "aniso=16\n" } else { "" };
+    format!(
         "# Written by the launcher before every start.\n\
-         [general]\nshow_welcome = false\n\
-         [general.updates]\ncheck = false\n\
-         [input]\nauto_bind = true\n{bindings}\
-         [display]\nrenderer = 'OPENGL'\n\
-         [display.quality]\nsurface_scale = {scale}\n\
-         [display.window]\nstartup_size = '{startup}'\nfullscreen_on_startup = {fullscreen}\n\
-         [sys]\ndefault_machine = 'chihiro'\nlast_machine = 'chihiro'\nmem_limit = '128'\n\
-         [sys.files]\ndvd_path = {img}\n\
-         {jvs}\
-         [chihiro.settings]\nfreeplay = true\nregion = 'ex'\ndimm_size = 'auto'\n\
-         board_type = 'auto'\nforce_feedback = {ffb_on}\nffb_strength = {ffb_strength}\n\
-         wheel_rotation = {wheel_rot}\nwheel_autocenter = true\n\
-         [chihiro.roms]\n",
-        img = toml_path(image),
-    );
-    for (key, names) in [
-        ("bios_path", CHIHIRO_BIOS_NET[0].names),
-        ("mediaboard_path", CHIHIRO_BIOS_NET[1].names),
-        ("ic10_path", CHIHIRO_BIOS_NET[2].names),
-        ("ic11_path", CHIHIRO_BIOS_NET[3].names),
-        ("pc20_path", CHIHIRO_BIOS_NET[4].names),
-        ("net_firmware_path", CHIHIRO_BIOS_NET[5].names),
-    ] {
-        if let Some(p) = rom(names) {
-            out.push_str(&format!("{key} = {}\n", toml_path(p)));
-        }
-    }
-    out
+         fullscreen={f}\nframe=0\naspect=4:3\nscale={scale}\nupscale={upscale}\n\
+         {aniso}devtime=0\nnet=off\n",
+        f = u8::from(fullscreen),
+    )
 }
 
 /// Why a game can't be planned yet (a route still being brought up).
@@ -702,47 +550,39 @@ pub fn plan(
                 cwd: rt.clone(),
             }
         }
-        Route::Xemu { .. } => {
-            let xemu_dir = rt.join("xemu");
-            let cfg_path = xemu_dir.join("xemu.toml");
-            let image = rt.join(format!("{}.bin", game.slug));
+        Route::Xbased => {
+            let xbased_dir = rt.join("xbased");
+            let cfg_path = xbased_dir.join("xbased.ini");
+            let hdd_dir = xbased_dir.join("hdd");
             let fullscreen = host == Host::Windows && s.fullscreen;
-            files.push((
-                cfg_path.clone(),
-                xemu_toml(size, fullscreen, &image, places, s, chihiro_game(game)),
-            ));
+            files.push((cfg_path.clone(), xbased_ini(size, fullscreen, s)));
+            input_pipe = Some(StickLayout::Chihiro);
             let program = match host {
-                Host::Linux => c.xemu.join(XEMU_PROGRAM),
-                Host::Windows => {
-                    // xemu enters portable mode when xemu.toml sits beside xemu.exe,
-                    // keeping saves, EEPROM and shaders inside this game's runtime.
-                    let local = xemu_dir.join(XEMU_EXE);
-                    links.push((local.clone(), c.xemu.join(XEMU_EXE)));
-                    local
-                }
+                Host::Linux => c.xbased.join(XBASED_PROGRAM),
+                Host::Windows => c.xbased.join(XBASED_EXE),
             };
-            let env = match host {
-                Host::Linux => vec![
-                    (
-                        "XDG_DATA_HOME".into(),
-                        xemu_dir.join("data").to_string_lossy().into_owned(),
-                    ),
-                    (
-                        "XDG_CONFIG_HOME".into(),
-                        xemu_dir.join("config").to_string_lossy().into_owned(),
-                    ),
-                    (
-                        "XDG_CACHE_HOME".into(),
-                        xemu_dir.join("cache").to_string_lossy().into_owned(),
-                    ),
-                ],
-                Host::Windows => vec![],
-            };
+            let mut env = vec![
+                (
+                    "XBASED_DATA_DIR".into(),
+                    xbased_dir.join("data").to_string_lossy().into_owned(),
+                ),
+                ("XBASED_INPUT_PIPE".into(), "1".into()),
+                ("XBASED_NO_NETWORK".into(), "1".into()),
+            ];
+            if host == Host::Linux {
+                env.push((
+                    "XDG_CACHE_HOME".into(),
+                    xbased_dir.join("cache").to_string_lossy().into_owned(),
+                ));
+            }
             Command {
                 program,
                 args: vec![
-                    "-config_path".into(),
+                    "--input-pipe".into(),
+                    "-c".into(),
                     cfg_path.to_string_lossy().into_owned(),
+                    places.game_dir.to_string_lossy().into_owned(),
+                    format!("hdd={}", hdd_dir.display()),
                 ],
                 env,
                 cwd: rt.clone(),
@@ -789,13 +629,14 @@ mod tests {
             winetricks: "/c/winetricks".into(),
             directx: "/c/directx".into(),
             flycast: "/c/flycast".into(),
-            xemu: "/c/xemu".into(),
+            xbased: "/c/xbased".into(),
             launcher: "/pkg/sega-launcher".into(),
         }
     }
 
     fn places(slug: &str) -> Places {
         Places {
+            game_dir: PathBuf::from("/dump").join(slug),
             runtime: PathBuf::from("/d/runtimes").join(slug),
             wal_root: "/d/wal".into(),
             wheel: None,
@@ -874,72 +715,27 @@ mod tests {
         );
     }
 
-    /// rea-teknoparrot-sega-series#8: xemu's Chihiro JVS keys are the
-    /// wheel's own axes, only the game's own subsection is written, and the
-    /// wheel is bound to port 1 by its identity now.
     #[test]
-    fn xemu_gets_the_wheels_codes_and_only_the_games_section() {
-        let or2 = file(
-            &with_wheel("or2sp", &Settings::default(), false),
-            "xemu.toml",
-        )
-        .to_string();
-        for line in [
-            "steer_left = 5001\n",
-            "steer_right = 5002\n",
-            "gas = 6003\n",
-            "brake = 6009\n",
-            "[chihiro.jvs.or2]\n",
-            "port1 = '03001464b70e00002000000000000000#/dev/input/event7'\n",
-        ] {
-            assert!(or2.contains(line), "{line}in\n{or2}");
-        }
-        assert!(
-            !or2.contains("[chihiro.jvs.ctx]") && !or2.contains("= 3012"),
-            "{or2}"
-        );
-        let ctx = file(
-            &with_wheel("cthr", &Settings::default(), false),
-            "xemu.toml",
-        )
-        .to_string();
-        assert!(ctx.contains("[chihiro.jvs.ctx]") && !ctx.contains("[chihiro.jvs.or2]"));
-        let pad = file(
-            &plan_for(GameId::OutRun2Sp, &Settings::default(), false, Host::Linux),
-            "xemu.toml",
-        )
-        .to_string();
-        assert!(
-            pad.contains("gas = 3012\n") && !pad.contains("[input.bindings]"),
-            "{pad}"
-        );
-    }
+    fn xbased_ini_scales_from_native_to_8x_and_maps_upscalers() {
+        let native = xbased_ini(Size::new(640, 480), false, &Settings::default());
+        assert!(native.contains("scale=1\n"), "{native}");
+        assert!(native.contains("upscale=fsr\n"), "{native}");
+        assert!(!native.contains("aniso="), "{native}");
+        assert!(native.contains("frame=0\naspect=4:3\n"), "{native}");
+        assert!(native.contains("devtime=0\nnet=off\n"), "{native}");
 
-    /// rea-teknoparrot-sega-series#6: an unset strength is half on a
-    /// direct-drive base; a strength the player set is kept.
-    #[test]
-    fn xemu_force_feedback_is_half_on_a_direct_drive_wheel_until_set() {
-        let unset = file(
-            &with_wheel("or2sp", &Settings::default(), true),
-            "xemu.toml",
-        )
-        .to_string();
-        assert!(unset.contains("ffb_strength = 50\n"), "{unset}");
-        let geared = file(
-            &with_wheel("or2sp", &Settings::default(), false),
-            "xemu.toml",
-        )
-        .to_string();
-        assert!(geared.contains("ffb_strength = 100\n"));
-        let set = Settings {
-            force_feedback: Some(80),
+        let deck = Settings {
+            upscaler: Upscaler::Linear,
             ..Settings::default()
         };
-        assert!(
-            file(&with_wheel("or2sp", &set, true), "xemu.toml")
-                .to_string()
-                .contains("ffb_strength = 80\n")
-        );
+        let ini_deck = xbased_ini(Size::new(1066, 800), false, &deck);
+        assert!(ini_deck.contains("scale=2\n"), "{ini_deck}");
+        assert!(ini_deck.contains("upscale=bilinear\n"), "{ini_deck}");
+        assert!(ini_deck.contains("aniso=16\n"), "{ini_deck}");
+
+        let huge = xbased_ini(Size::new(7680, 5760), true, &Settings::default());
+        assert!(huge.contains("fullscreen=1\n"), "{huge}");
+        assert!(huge.contains("scale=8\n"), "{huge}");
     }
 
     #[test]
@@ -1295,14 +1091,13 @@ mod tests {
     }
 
     #[test]
-    fn the_naomi_and_chihiro_bios_are_looked_for_where_emudeck_and_mame_keep_it() {
+    fn the_naomi_bios_is_looked_for_where_emudeck_and_mame_keep_it() {
         let g = game(GameId::F355Challenge2);
         assert_eq!(bios_specs(g).len(), 1);
         assert_eq!(bios_specs(g)[0].names, ["f355bios.zip"]);
         assert!(bios_specs(game(GameId::SegaRally3)).is_empty());
-        assert_eq!(bios_specs(game(GameId::OutRun2Sp)).len(), 6);
-        assert!(!bios_specs(game(GameId::OutRun2Sp))[5].optional);
-        assert!(bios_specs(game(GameId::CrazyTaxi))[5].optional);
+        assert!(bios_specs(game(GameId::OutRun2Sp)).is_empty());
+        assert!(bios_specs(game(GameId::CrazyTaxi)).is_empty());
         let at = bios_places(Some(Path::new("/emu/bios")), Path::new("/roms/tp/f355twn2"));
         let want: Vec<PathBuf> = [
             "/emu/bios",
@@ -1322,46 +1117,66 @@ mod tests {
     }
 
     #[test]
-    fn chihiro_uses_xemu_with_fatx_image_and_bios_roms() {
-        let g = game(GameId::OutRun2Sp);
-        let mut pl = places(g.slug);
-        pl.bios = vec![
-            "/bios/chihiro/chihiro_xbox_bios.bin".into(),
-            "/bios/chihiro/fpr21042_m29w160et.bin".into(),
-            "/bios/chihiro/ic10_g24lc64".into(),
-            "/bios/chihiro/ic11_24lc024.bin".into(),
-            "/bios/chihiro/pc20_g24lc64.bin".into(),
-            "/bios/chihiro/ver1305.bin".into(),
-        ];
-        let s = Settings {
-            render: Some(Size::new(3840, 2160)),
-            force_feedback: Some(120),
-            ..Settings::default()
-        };
-        let p = plan(g, &pl, &comps(), &s, "eth0", false, Host::Linux).unwrap();
-        assert_eq!(p.game.program, PathBuf::from("/c/xemu/usr/bin/xemu"));
-        assert_eq!(p.game_size, Size::new(2880, 2160));
-        let toml = file(&p, "xemu/xemu.toml");
-        assert!(toml.contains("default_machine = 'chihiro'"), "{toml}");
-        assert!(toml.contains("auto_bind = true"), "{toml}");
-        assert!(toml.contains("surface_scale = 4\n"), "{toml}");
-        assert!(toml.contains("startup_size = '2560x1920'"), "{toml}");
-        assert!(toml.contains("fullscreen_on_startup = false"), "{toml}");
-        assert!(toml.contains("[chihiro.jvs]\nstart = 2007\n"), "{toml}");
-        assert!(toml.contains("gas = 3012\nbrake = 3010\n"), "{toml}");
-        assert!(toml.contains("ffb_strength = 120"), "{toml}");
-        assert!(toml.contains("wheel_rotation = 270"), "{toml}");
-        assert!(
-            toml.contains("net_firmware_path = \"/bios/chihiro/ver1305.bin\""),
-            "{toml}"
-        );
-        let w = plan(g, &pl, &comps(), &s, "eth0", false, Host::Windows).unwrap();
-        assert_eq!(w.game.program, pl.runtime.join("xemu/xemu.exe"));
-        assert!(
-            w.links
-                .contains(&(pl.runtime.join("xemu/xemu.exe"), "/c/xemu/xemu.exe".into()))
-        );
-        assert!(file(&w, "xemu/xemu.toml").contains("fullscreen_on_startup = true"));
-        assert!(w.gamescope.is_empty());
+    fn chihiro_uses_xbased_directly_on_game_dir_with_input_pipe_and_no_bios() {
+        for id in [GameId::OutRun2Sp, GameId::CrazyTaxi] {
+            let g = game(id);
+            let pl = places(g.slug);
+            let s = Settings {
+                render: Some(Size::new(3840, 2160)),
+                ..Settings::default()
+            };
+            let slash = |s: &str| s.replace('\\', "/");
+            let p = plan(g, &pl, &comps(), &s, "eth0", false, Host::Linux).unwrap();
+            assert_eq!(p.game.program, PathBuf::from("/c/xbased/xbased"));
+            assert_eq!(p.game_size, Size::new(2880, 2160));
+            assert_eq!(p.input_pipe, Some(StickLayout::Chihiro));
+            assert!(p.links.is_empty(), "{:?}", p.links);
+            assert_eq!(
+                p.game.args.iter().map(|a| slash(a)).collect::<Vec<_>>(),
+                vec![
+                    "--input-pipe".to_string(),
+                    "-c".to_string(),
+                    format!("/d/runtimes/{}/xbased/xbased.ini", g.slug),
+                    format!("/dump/{}", g.slug),
+                    format!("hdd=/d/runtimes/{}/xbased/hdd", g.slug),
+                ]
+            );
+            let env = |p: &Plan, k: &str| {
+                p.game
+                    .env
+                    .iter()
+                    .find(|(n, _)| n == k)
+                    .map(|(_, v)| slash(v))
+            };
+            assert_eq!(
+                env(&p, "XBASED_DATA_DIR").as_deref(),
+                Some(format!("/d/runtimes/{}/xbased/data", g.slug).as_str())
+            );
+            assert_eq!(env(&p, "XBASED_INPUT_PIPE").as_deref(), Some("1"));
+            assert_eq!(env(&p, "XBASED_NO_NETWORK").as_deref(), Some("1"));
+            assert_eq!(
+                env(&p, "XDG_CACHE_HOME").as_deref(),
+                Some(format!("/d/runtimes/{}/xbased/cache", g.slug).as_str())
+            );
+            let ini = file(&p, "xbased/xbased.ini");
+            assert!(ini.contains("fullscreen=0\n"), "{ini}");
+            assert!(ini.contains("frame=0\naspect=4:3\n"), "{ini}");
+            assert!(ini.contains("scale=5\nupscale=fsr\n"), "{ini}");
+            assert!(ini.contains("aniso=16\ndevtime=0\nnet=off\n"), "{ini}");
+
+            let w = plan(g, &pl, &comps(), &s, "eth0", false, Host::Windows).unwrap();
+            assert_eq!(w.game.program, PathBuf::from("/c/xbased/xbased.exe"));
+            assert_eq!(w.input_pipe, Some(StickLayout::Chihiro));
+            assert!(w.links.is_empty());
+            assert!(w.gamescope.is_empty());
+            assert_eq!(
+                env(&w, "XBASED_DATA_DIR").as_deref(),
+                Some(format!("/d/runtimes/{}/xbased/data", g.slug).as_str())
+            );
+            assert_eq!(env(&w, "XBASED_INPUT_PIPE").as_deref(), Some("1"));
+            assert_eq!(env(&w, "XBASED_NO_NETWORK").as_deref(), Some("1"));
+            assert!(env(&w, "XDG_CACHE_HOME").is_none());
+            assert!(file(&w, "xbased/xbased.ini").contains("fullscreen=1\n"));
+        }
     }
 }

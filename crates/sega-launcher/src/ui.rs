@@ -219,7 +219,7 @@ impl Sega {
         let paths = self.paths.clone();
         let config = config.clone();
         let input = match (game.route, &self.input) {
-            (Route::Wal { .. }, Some(service)) => session::Input::Devices {
+            (Route::Wal { .. } | Route::Xbased, Some(service)) => session::Input::Devices {
                 tx: service.sender(),
                 tuning: crate::input::tuning(&settings),
             },
@@ -304,12 +304,9 @@ impl HubBackend for Sega {
         self.supports[game]
     }
 
-    /// The Chihiro and NAOMI games need the player's BIOS folder.
+    /// The NAOMI game needs the player's BIOS folder.
     fn note(&self, game: usize, config: &HubConfig) -> Option<Note> {
-        let needs_bios = matches!(
-            GAMES[game].route,
-            Route::Xemu { .. } | Route::Flycast { .. }
-        );
+        let needs_bios = matches!(GAMES[game].route, Route::Flycast { .. });
         (needs_bios && paths::bios(config).is_none())
             .then(|| Note::error("Needs your BIOS folder: add it in Settings."))
     }

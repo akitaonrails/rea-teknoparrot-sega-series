@@ -1,0 +1,643 @@
+diff --git a/native/app/input_pipe.c b/native/app/input_pipe.c
+new file mode 100644
+index 0000000..3a8c926
+--- /dev/null
++++ b/native/app/input_pipe.c
+@@ -0,0 +1,281 @@
++/*
++ * xbased front end — external launcher input & force-feedback pipe
++ * (--input-pipe).
++ */
++#include "native/app/input_pipe.h"
++#include "native/arcade/jvs.h"
++#include "native/core/nc.h"
++#include "native/dev/usb.h"
++
++#include <SDL3/SDL.h>
++#include <ctype.h>
++#include <math.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#ifdef _WIN32
++#include <windows.h>
++#else
++#include <unistd.h>
++#endif
++
++/* Virtual arcade stick button bits (wal_protocol::button). */
++#define WAL_UP      (1u << 0)
++#define WAL_DOWN    (1u << 1)
++#define WAL_LEFT    (1u << 2)
++#define WAL_RIGHT   (1u << 3)
++#define WAL_B1      (1u << 4)
++#define WAL_B2      (1u << 5)
++#define WAL_B3      (1u << 6)
++#define WAL_B4      (1u << 7)
++#define WAL_B5      (1u << 8)
++#define WAL_B6      (1u << 9)
++#define WAL_START   (1u << 12)
++#define WAL_COIN    (1u << 13)
++#define WAL_SERVICE (1u << 14)
++#define WAL_TEST    (1u << 15)
++
++static bool g_enabled;
++static SDL_AtomicInt g_quit;
++static SDL_Mutex *g_mu;
++static NcPadState g_pads[4];
++static bool g_service, g_test;
++static int g_sent[3];
++static bool g_have_sent;
++
++static int clamp_i(int v, int lo, int hi)
++{
++    return v < lo ? lo : v > hi ? hi : v;
++}
++
++static uint8_t pedal_u8(int v)
++{
++    const int c = clamp_i(v, 0, 32767);
++    return (uint8_t)((c * 255 + 16383) / 32767);
++}
++
++static void parse_line(char *line)
++{
++    while (*line && isspace((unsigned char)*line)) {
++        line++;
++    }
++    size_t n = strlen(line);
++    while (n > 0 && isspace((unsigned char)line[n - 1])) {
++        line[--n] = 0;
++    }
++    if (!n) {
++        return;
++    }
++    if (!strcmp(line, "quit")) {
++        SDL_SetAtomicInt(&g_quit, 1);
++        return;
++    }
++    if (line[0] != 'p' || line[1] < '1' || line[1] > '4' || !isspace((unsigned char)line[2])) {
++        return;
++    }
++    const unsigned player = (unsigned)(line[1] - '1');
++    char *p = line + 3, *end = NULL;
++    const unsigned long bits = strtoul(p, &end, 16);
++    if (end == p) {
++        return;
++    }
++    long ax[6];
++    for (int i = 0; i < 6; i++) {
++        p = end;
++        ax[i] = strtol(p, &end, 10);
++        if (end == p) {
++            return;
++        }
++    }
++    NcPadState s;
++    memset(&s, 0, sizeof(s));
++    if (bits & WAL_UP)    s.buttons |= NC_PAD_DPAD_UP;
++    if (bits & WAL_DOWN)  s.buttons |= NC_PAD_DPAD_DOWN;
++    if (bits & WAL_LEFT)  s.buttons |= NC_PAD_DPAD_LEFT;
++    if (bits & WAL_RIGHT) s.buttons |= NC_PAD_DPAD_RIGHT;
++    if (bits & WAL_START) s.buttons |= NC_PAD_START;
++    if (bits & WAL_COIN)  s.buttons |= NC_PAD_BACK;
++
++    /* Driving & arcade cabinet controls (jvs.c):
++     * B1/B2 = right/left shift paddles (analog[4]/analog[5]: sequential up/down,
++     *         Crazy Taxi Drive/Reverse, or Maximum Tune H-shifter step),
++     * B3    = View change (analog[3], Y),
++     * B4    = Action / Handbrake / Crazy Hop (analog[0], A / push 1),
++     * B5/B6 = B / X (analog[1]/analog[2]). */
++    if (bits & WAL_B1) s.analog[4] = 0xFF;
++    if (bits & WAL_B2) s.analog[5] = 0xFF;
++    if (bits & WAL_B3) s.analog[3] = 0xFF;
++    if (bits & WAL_B4) s.analog[0] = 0xFF;
++    if (bits & WAL_B5) s.analog[1] = 0xFF;
++    if (bits & WAL_B6) s.analog[2] = 0xFF;
++
++    s.lx = (int16_t)clamp_i((int)ax[0], -32768, 32767);
++    s.ly = (int16_t)clamp_i((int)ax[1], -32768, 32767);
++    s.rx = (int16_t)clamp_i((int)ax[2], -32768, 32767);
++    s.ry = (int16_t)clamp_i((int)ax[3], -32768, 32767);
++    s.analog[7] = pedal_u8((int)ax[4]); /* accelerator (RT) */
++    s.analog[6] = pedal_u8((int)ax[5]); /* brake (LT) */
++
++    SDL_LockMutex(g_mu);
++    g_pads[player] = s;
++    if (player == 0) {
++        g_service = (bits & WAL_SERVICE) != 0;
++        g_test = (bits & WAL_TEST) != 0;
++    }
++    SDL_UnlockMutex(g_mu);
++}
++
++static int read_chunk(char *buf, size_t cap)
++{
++#ifdef _WIN32
++    HANDLE h = GetStdHandle(STD_INPUT_HANDLE);
++    if (!h || h == INVALID_HANDLE_VALUE) {
++        return -1;
++    }
++    DWORD got = 0;
++    if (!ReadFile(h, buf, (DWORD)cap, &got, NULL) || got == 0) {
++        return 0;
++    }
++    return (int)got;
++#else
++    const ssize_t got = read(STDIN_FILENO, buf, cap);
++    return got <= 0 ? 0 : (int)got;
++#endif
++}
++
++static void write_out(unsigned id, int val)
++{
++    char line[64];
++    const int n = snprintf(line, sizeof(line), "out 0 %u %d\n", id, val);
++    if (n <= 0) {
++        return;
++    }
++#ifdef _WIN32
++    HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
++    if (h && h != INVALID_HANDLE_VALUE) {
++        DWORD wrote = 0;
++        WriteFile(h, line, (DWORD)n, &wrote, NULL);
++    }
++#else
++    if (write(STDOUT_FILENO, line, (size_t)n) < 0) {
++    }
++#endif
++}
++
++static int SDLCALL reader_thread(void *arg)
++{
++    (void)arg;
++    char buf[512], line[256];
++    size_t len = 0;
++    while (!SDL_GetAtomicInt(&g_quit)) {
++        const int got = read_chunk(buf, sizeof(buf));
++        if (got <= 0) {
++            break;
++        }
++        for (int i = 0; i < got; i++) {
++            const char c = buf[i];
++            if (c == '\n') {
++                line[len] = 0;
++                parse_line(line);
++                len = 0;
++            } else if (c != '\r' && len + 1 < sizeof(line)) {
++                line[len++] = c;
++            }
++        }
++    }
++    if (len > 0) {
++        line[len] = 0;
++        parse_line(line);
++    }
++    SDL_SetAtomicInt(&g_quit, 1);
++    return 0;
++}
++
++void nc_pipe_enable(void)
++{
++    g_enabled = true;
++#ifdef _WIN32
++    _putenv("XBASED_INPUT_PIPE=1");
++#else
++    setenv("XBASED_INPUT_PIPE", "1", 1);
++#endif
++}
++
++bool nc_pipe_active(void)
++{
++    if (!g_enabled) {
++        const char *e = getenv("XBASED_INPUT_PIPE");
++        if (e && e[0] && strcmp(e, "0")) {
++            g_enabled = true;
++        }
++    }
++    return g_enabled;
++}
++
++void nc_pipe_start(void)
++{
++    if (!nc_pipe_active() || g_mu) {
++        return;
++    }
++    g_mu = SDL_CreateMutex();
++    SDL_Thread *t = SDL_CreateThread(reader_thread, "input-pipe", NULL);
++    if (t) {
++        SDL_DetachThread(t);
++    }
++}
++
++bool nc_pipe_quit_requested(void)
++{
++    return nc_pipe_active() && SDL_GetAtomicInt(&g_quit) != 0;
++}
++
++void nc_pipe_update(void)
++{
++    if (!g_mu) {
++        return;
++    }
++    NcPadState pads[4];
++    bool service = false, test = false;
++    SDL_LockMutex(g_mu);
++    memcpy(pads, g_pads, sizeof(pads));
++    service = g_service;
++    test = g_test;
++    SDL_UnlockMutex(g_mu);
++
++    nc_jvs_set_service(service);
++    nc_jvs_set_test(test);
++    for (unsigned i = 0; i < 4; i++) {
++        nc_pad_set(i, &pads[i]);
++    }
++
++    NcWheelForce f;
++    nc_wheel_force(&f);
++    uint16_t rl = 0, rr = 0;
++    nc_pad_rumble(0, &rl, &rr);
++
++    int out[3] = {0, 0, 0};
++    if (f.on) {
++        const float pos = (float)pads[0].lx / 32767.0f;
++        const float ctr = (float)f.center / 32767.0f;
++        const float spr = (float)f.spring / 32767.0f;
++        const float torque = -(pos - ctr) * spr + (float)f.push / 32767.0f;
++        out[0] = clamp_i((int)lrintf(torque * 10000.0f), -10000, 10000);
++        const float dmp = fmaxf((float)f.damper / 32767.0f, spr * 0.35f);
++        out[1] = clamp_i((int)lrintf(dmp * 10000.0f), 0, 10000);
++        out[2] = clamp_i((int)lrintf((float)f.shake / 32767.0f * 10000.0f), 0, 10000);
++    }
++    const uint16_t rmax = rl > rr ? rl : rr;
++    const int pad_vib = (int)((uint32_t)rmax * 10000u / 65535u);
++    if (pad_vib > out[2]) {
++        out[2] = pad_vib;
++    }
++
++    for (unsigned i = 0; i < 3; i++) {
++        const int diff = abs(out[i] - g_sent[i]);
++        if (!g_have_sent || diff >= 25 || (out[i] == 0 && g_sent[i] != 0)) {
++            write_out(i + 1, out[i]);
++            g_sent[i] = out[i];
++        }
++    }
++    g_have_sent = true;
++}
+diff --git a/native/app/input_pipe.h b/native/app/input_pipe.h
+new file mode 100644
+index 0000000..35cb348
+--- /dev/null
++++ b/native/app/input_pipe.h
+@@ -0,0 +1,31 @@
++/*
++ * xbased front end — external launcher input & force-feedback pipe
++ * (--input-pipe).
++ *
++ * When started with --input-pipe, an external frontend (such as
++ * rea-teknoparrot-sega-series) owns physical controllers and wheels and
++ * drives player inputs over standard input:
++ *
++ *   p<1..4> <buttons hex> <lx> <ly> <rx> <ry> <accel> <brake>
++ *   quit
++ *
++ * Force feedback and vibration from the emulated cabinet motor / gamepad
++ * rumble are written to standard output as:
++ *
++ *   out <player> <id> <value>
++ *
++ * where id 1 is signed constant torque (-10000..10000), id 2 is damper/spring
++ * stiffness (0..10000), and id 3 is vibration/rumble (0..10000).
++ */
++#ifndef XBASED_APP_INPUT_PIPE_H
++#define XBASED_APP_INPUT_PIPE_H
++
++#include <stdbool.h>
++
++void nc_pipe_enable(void);
++bool nc_pipe_active(void);
++void nc_pipe_start(void);
++bool nc_pipe_quit_requested(void);
++void nc_pipe_update(void);
++
++#endif
+diff --git a/native/app/ui/config.c b/native/app/ui/config.c
+index 683bfd3..cd8954f 100644
+--- a/native/app/ui/config.c
++++ b/native/app/ui/config.c
+@@ -397,6 +397,18 @@ const char *cfg_data_dir(void)
+     if (dir[0]) {
+         return dir;
+     }
++    const char *env_dir = getenv("XBASED_DATA_DIR");
++    if (env_dir && env_dir[0]) {
++        const size_t n = strlen(env_dir);
++        const bool sep = env_dir[n - 1] == '/' || env_dir[n - 1] == '\\';
++        snprintf(dir, sizeof(dir), "%s%s", env_dir, sep ? "" : "/");
++#ifdef XBASED_UWP
++        cfg_make_dir(dir);
++#else
++        SDL_CreateDirectory(dir);
++#endif
++        return dir;
++    }
+     const char *exe = cfg_exe_dir();
+     char probe[1100];
+     snprintf(probe, sizeof(probe), "%sportable.txt", exe);
+@@ -489,6 +501,16 @@ int cfg_game_settings_move(void)
+ 
+ bool cfg_run(const char *const *args)
+ {
++    if (args && args[0] && !strcmp(args[0], "curl")) {
++#ifdef XBASED_NO_NETWORK
++        return false;
++#else
++        const char *no_net = getenv("XBASED_NO_NETWORK");
++        if (no_net && no_net[0] && strcmp(no_net, "0")) {
++            return false;
++        }
++#endif
++    }
+ #ifdef _WIN32
+     /* SDL's processes open a console window for a console program (curl
+      * and tar flashed one at each start), and its windowless "background"
+diff --git a/native/app/ui/wheel.c b/native/app/ui/wheel.c
+index 277ca7e..a38adb9 100644
+--- a/native/app/ui/wheel.c
++++ b/native/app/ui/wheel.c
+@@ -54,7 +54,22 @@ const char *wh_input_key(int input)
+ 
+ bool wh_is_wheel(SDL_JoystickID id)
+ {
+-    return SDL_GetJoystickTypeForID(id) == SDL_JOYSTICK_TYPE_WHEEL;
++    if (SDL_GetJoystickTypeForID(id) == SDL_JOYSTICK_TYPE_WHEEL) {
++        return true;
++    }
++    /* Direct-drive bases SDL may classify as generic joysticks */
++    const uint16_t vid = SDL_GetJoystickVendorForID(id);
++    switch (vid) {
++    case 0x0eb7: /* Fanatec */
++    case 0x346e: /* MOZA */
++    case 0x16d0: /* Simucube / MCS */
++    case 0x3416: /* Cammus */
++    case 0x1dd2: /* Leo Bodnar SimSteering */
++    case 0x1fb8: /* Asetek */
++        return true;
++    default:
++        return false;
++    }
+ }
+ 
+ /* A gamepad binding's joystick element as a wheel's code (an axis: the
+diff --git a/native/app/win_aslr.c b/native/app/win_aslr.c
+index 1ec85e2..53f5523 100644
+--- a/native/app/win_aslr.c
++++ b/native/app/win_aslr.c
+@@ -8,6 +8,7 @@
+ #include <stdint.h>
+ #include <stdio.h>
+ #include <stdlib.h>
++#include <string.h>
+ 
+ #ifndef PROCESS_CREATION_MITIGATION_POLICY_BOTTOM_UP_ASLR_ALWAYS_ON
+ #define PROCESS_CREATION_MITIGATION_POLICY_BOTTOM_UP_ASLR_ALWAYS_ON (0x00000001ull << 16)
+@@ -21,24 +22,53 @@ bool xb_spawn_inherit(const char *exe, char *cmd, const char *dir, PROCESS_INFOR
+     STARTUPINFOEXA si;
+     ZeroMemory(&si, sizeof(si));
+     si.StartupInfo.cb = sizeof(si);
++    const char *pipe_env = getenv("XBASED_INPUT_PIPE");
++    const bool keep_std = (pipe_env && pipe_env[0] && strcmp(pipe_env, "0")) ||
++                          (cmd && strstr(cmd, "--input-pipe") != NULL);
++    HANDLE handles[4];
++    DWORD nhandles = 0;
++    if (inherit) {
++        handles[nhandles++] = (HANDLE)inherit;
++    }
++    if (keep_std) {
++        const DWORD std_ids[3] = {STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE};
++        HANDLE std_h[3] = {NULL, NULL, NULL};
++        for (int s = 0; s < 3; s++) {
++            HANDLE h = GetStdHandle(std_ids[s]);
++            if (h && h != INVALID_HANDLE_VALUE) {
++                SetHandleInformation(h, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
++                std_h[s] = h;
++                bool dup = false;
++                for (DWORD k = 0; k < nhandles && !dup; k++) {
++                    dup = handles[k] == h;
++                }
++                if (!dup) {
++                    handles[nhandles++] = h;
++                }
++            }
++        }
++        si.StartupInfo.dwFlags |= STARTF_USESTDHANDLES;
++        si.StartupInfo.hStdInput = std_h[0];
++        si.StartupInfo.hStdOutput = std_h[1];
++        si.StartupInfo.hStdError = std_h[2];
++    }
+     char buf[256];
+     SIZE_T size = 0;
+-    const DWORD attrs = inherit ? 2 : 1;
++    const DWORD attrs = nhandles ? 2 : 1;
+     InitializeProcThreadAttributeList(NULL, attrs, 0, &size);
+     LPPROC_THREAD_ATTRIBUTE_LIST list = size <= sizeof(buf) ? (LPPROC_THREAD_ATTRIBUTE_LIST)buf : NULL;
+     DWORD64 policy = PROCESS_CREATION_MITIGATION_POLICY_BOTTOM_UP_ASLR_ALWAYS_ON |
+                      PROCESS_CREATION_MITIGATION_POLICY_HIGH_ENTROPY_ASLR_ALWAYS_ON;
+-    HANDLE handles[1] = {(HANDLE)inherit};
+     bool listed = false;
+     if (list && InitializeProcThreadAttributeList(list, attrs, 0, &size)) {
+         if (UpdateProcThreadAttribute(list, 0, PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY, &policy, sizeof(policy),
+                                       NULL, NULL)) {
+             si.lpAttributeList = list;
+         }
+-        /* the one handle asked (the game's claim, win_session.h), no other */
+-        listed = inherit && si.lpAttributeList &&
+-                 UpdateProcThreadAttribute(list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles, sizeof(handles),
+-                                           NULL, NULL);
++        /* the requested handle(s) (and std pipes for --input-pipe), no other */
++        listed = nhandles && si.lpAttributeList &&
++                 UpdateProcThreadAttribute(list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles,
++                                           nhandles * sizeof(HANDLE), NULL, NULL);
+     }
+     bool ok = false;
+     if (si.lpAttributeList) {
+@@ -48,7 +78,7 @@ bool xb_spawn_inherit(const char *exe, char *cmd, const char *dir, PROCESS_INFOR
+     if (!ok) {
+         /* a Windows that doesn't take the attribute: as before */
+         si.StartupInfo.cb = sizeof(STARTUPINFOA);
+-        ok = CreateProcessA(exe, cmd, NULL, NULL, FALSE, 0, NULL, dir, &si.StartupInfo, pi);
++        ok = CreateProcessA(exe, cmd, NULL, NULL, keep_std ? TRUE : FALSE, 0, NULL, dir, &si.StartupInfo, pi);
+     }
+     if (si.lpAttributeList) {
+         DeleteProcThreadAttributeList(list);
+diff --git a/native/app/win_main.c b/native/app/win_main.c
+index 0f9622f..52609b3 100644
+--- a/native/app/win_main.c
++++ b/native/app/win_main.c
+@@ -25,6 +25,7 @@
+  * it (loadstate=, relaunch).
+  */
+ #include "native/app/app.h"
++#include "native/app/input_pipe.h"
+ #include "native/app/ui/config.h"
+ #include "native/app/ui/console_cfg.h"
+ #include "native/app/ui/dash.h"
+@@ -476,6 +477,10 @@ static _Noreturn void exit_now(int code)
+ 
+ static void fatal_box(const char *title, const char *msg)
+ {
++    if (nc_pipe_active()) {
++        nc_log("xbased-app", "fatal (%s): %s", title ? title : "xbased", msg ? msg : "");
++        exit_now(1);
++    }
+     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title, msg, NULL);
+ }
+ 
+@@ -1381,6 +1386,10 @@ static void update_pads(bool focused)
+ {
+     replug_tick();
+     cabinet_tick();
++    if (nc_pipe_active()) {
++        nc_pipe_update();
++        return;
++    }
+     const bool *keys = SDL_GetKeyboardState(NULL);
+     static bool kept[SDL_SCANCODE_COUNT];
+     if (g_hk_any_eaten) {
+@@ -2834,6 +2843,10 @@ static void log_empty(const char *path, bool again)
+ 
+ static void log_setup(bool console, bool again)
+ {
++    if (nc_pipe_active()) {
++        setvbuf(stderr, NULL, _IONBF, 0);
++        return;
++    }
+     char path[MAX_PATH + 16];
+     snprintf(path, sizeof(path), "%sxbased.log", g_data_dir);
+ #if defined(_WIN32) && !defined(XBASED_UWP)
+@@ -3183,6 +3196,10 @@ static bool short_options(int *argc, char **argv)
+ #endif
+             continue;
+         }
++        if (!strcmp(a, "--input-pipe")) {
++            nc_pipe_enable();
++            continue;
++        }
+         if ((!strcmp(a, "-i") || !strcmp(a, "--input")) && i + 1 < *argc) {
+             argv[n++] = argv[++i];
+             continue;
+@@ -3331,10 +3348,11 @@ int main(int argc, char *argv[])
+      * PipeWire's own is missing (WSLg) SDL waits half a minute on it */
+     SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "pulseaudio,pipewire,alsa");
+ #endif
+-    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
++    if (!SDL_Init(nc_pipe_active() ? SDL_INIT_VIDEO : (SDL_INIT_VIDEO | SDL_INIT_GAMEPAD))) {
+         fatal_box("xbased", SDL_GetError());
+         return 1;
+     }
++    nc_pipe_start();
+ #ifndef _WIN32
+     {
+         /* a hangup (the terminal xbased was started from, closed) taken as
+@@ -3785,6 +3803,10 @@ int main(int argc, char *argv[])
+     nc_win_thread_name("window");
+     bool quit = false, paused = false, minimized = false, focused = true, told = false;
+     while (!quit) {
++        if (nc_pipe_quit_requested()) {
++            quit = true;
++            break;
++        }
+         SDL_Event ev;
+         while (SDL_PollEvent(&ev)) {
+             switch (ev.type) {
+@@ -3974,7 +3996,7 @@ int main(int argc, char *argv[])
+             /* a player's controller gone: the menu, which pauses, and why */
+             const int p = g_dc_player;
+             g_dc_player = 0;
+-            if (g_map.dc_pause && SDL_GetAtomicInt(&g_core_state) == 1) {
++            if (!nc_pipe_active() && g_map.dc_pause && SDL_GetAtomicInt(&g_core_state) == 1) {
+                 char msg[256];
+                 snprintf(msg, sizeof(msg), T(S_PAD_DC), p);
+                 nc_log("xbased-app", "player %d's controller disconnected: the menu opens", p);
+diff --git a/native/cmake/app_win.cmake b/native/cmake/app_win.cmake
+index b0f9052..4cda8e4 100644
+--- a/native/cmake/app_win.cmake
++++ b/native/cmake/app_win.cmake
+@@ -3,6 +3,7 @@
+ # app/vsync.c), and the dashboard (app/ui/).
+ set(NC_APP_SOURCES
+   "${CMAKE_CURRENT_SOURCE_DIR}/app/win_main.c"
++  "${CMAKE_CURRENT_SOURCE_DIR}/app/input_pipe.c"
+   "${CMAKE_CURRENT_SOURCE_DIR}/app/win_mods.c"
+   "${CMAKE_CURRENT_SOURCE_DIR}/app/mod_fit.c"
+   "${CMAKE_CURRENT_SOURCE_DIR}/app/mod_jmp.c"
+diff --git a/native/core/fold_image.c b/native/core/fold_image.c
+index d66b971..aa1ae0b 100644
+--- a/native/core/fold_image.c
++++ b/native/core/fold_image.c
+@@ -685,7 +685,42 @@ bool nc_fold_xbe_path(const char *path, char *out, size_t cap)
+             *c = *c == '\\' ? '/' : *c;
+         }
+         if (stat(p, &st) || S_ISDIR(st.st_mode)) {
++#ifndef _WIN32
++            /* boot.id often spells the XBE in upper case (\OUTRUN2.XBE) while
++             * extracted dumps on Linux are lower or mixed case (outrun2.xbe) */
++            char cur[1024], rel[256];
++            snprintf(cur, sizeof(cur), "%.*s", (int)(sep ? n - 1 : n), path);
++            snprintf(rel, sizeof(rel), "%s", id.exe[0] == '\\' || id.exe[0] == '/' ? id.exe + 1 : id.exe);
++            for (char *c = rel; *c; c++) {
++                *c = *c == '\\' ? '/' : *c;
++            }
++            bool matched = true;
++            char *save = NULL;
++            for (char *seg = strtok_r(rel, "/", &save); seg && matched; seg = strtok_r(NULL, "/", &save)) {
++                DIR *d = opendir(cur);
++                bool seg_ok = false;
++                for (struct dirent *de; d && !seg_ok && (de = readdir(d));) {
++                    if (!strcasecmp(de->d_name, seg)) {
++                        const size_t cl = strlen(cur);
++                        if (cl + 1 + strlen(de->d_name) < sizeof(cur)) {
++                            cur[cl] = '/';
++                            strcpy(cur + cl + 1, de->d_name);
++                            seg_ok = true;
++                        }
++                    }
++                }
++                if (d) {
++                    closedir(d);
++                }
++                matched = seg_ok;
++            }
++            if (!matched || stat(cur, &st) || S_ISDIR(st.st_mode)) {
++                return false;
++            }
++            snprintf(p, sizeof(p), "%s", cur);
++#else
+             return false;
++#endif
+         }
+     } else if (S_ISDIR(st.st_mode)) {
+         const size_t n = strlen(path);
+diff --git a/native/kernel/io.c b/native/kernel/io.c
+index c0b20b6..2f392b9 100644
+--- a/native/kernel/io.c
++++ b/native/kernel/io.c
+@@ -14,6 +14,7 @@
+  */
+ #include "native/kernel/kernel.h"
+ #include "native/arcade/chihiro.h"
++#include "native/arcade/profiles.h"
+ #include "native/core/irq.h"
+ #include "native/core/xdvdfs.h"
+ 
+@@ -1085,7 +1086,8 @@ int nc_io_title_device_mode(uint32_t title_id, const char *name)
+  * (#517). */
+ bool nc_io_title_disc_fast(uint32_t title_id)
+ {
+-    return title_id == 0x4D530064;      /* Halo 2, every edition */
++    /* Chihiro cabinets run from DIMM RAM rather than an optical DVD drive */
++    return title_id == 0x4D530064 || NC_ARC_IS_ID(title_id) || nc_chihiro_game() != NULL;
+ }
+ 
+ void nc_io_title_device_time(uint32_t title_id, const char *name)

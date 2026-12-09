@@ -1,8 +1,8 @@
 //! What this launcher hands the SDK's input thread
 //! (`rea_launcher_native::feeder`): the cabinets' stick lines for
-//! windowsarcadeloader ([`Cabinet`] as a [`Wire`]), the player's wheel
-//! options ([`tuning`]), and the wheel the emulators read themselves
-//! ([`emu_wheel`]).
+//! windowsarcadeloader and xbased ([`Cabinet`] as a [`Wire`]), the player's
+//! wheel options ([`tuning`]), and the wheel the remaining emulators read
+//! themselves ([`emu_wheel`]).
 
 use rea_launcher::hub::HubPaths;
 use rea_launcher::hub::bindings::Bindings;
@@ -36,7 +36,7 @@ pub fn service(paths: &HubPaths, bindings: &Bindings<Button>) -> InputService {
     )
 }
 
-/// A windowsarcadeloader game's input: one `p1` line per change.
+/// An `--input-pipe` game's input: one `p1` line per change.
 pub struct Stick(pub Cabinet);
 
 impl Stick {
@@ -47,10 +47,15 @@ impl Stick {
 
 impl Wire for Stick {
     fn encode(&mut self, frame: &Frame) -> String {
-        format!("{}\n", self.0.pipe_line(&frame.controls))
+        let extra = if self.0.layout() == StickLayout::Chihiro {
+            rea_launcher::wal::dpad(frame.dpad)
+        } else {
+            0
+        };
+        format!("{}\n", self.0.pipe_line_with_extra(&frame.controls, extra))
     }
 
-    /// windowsarcadeloader ends the game and gives back what it set up.
+    /// windowsarcadeloader and xbased end the game cleanly on `quit`.
     fn quit(&self) -> Option<&'static str> {
         Some("quit")
     }
@@ -78,7 +83,7 @@ pub fn tuning(s: &Settings) -> Tuning {
 }
 
 /// The wheel SDL sees, for the emulators that open it themselves
-/// (lindbergh-loader, Flycast, xemu): its calibration from `wheel.ini`
+/// (lindbergh-loader and Flycast): its calibration from `wheel.ini`
 /// (the data folder's, else the shared one; else the SDK's guess), its
 /// paddles from the saved gear buttons (else the known model's), and
 /// whether it is a direct-drive base. A short look before the game
@@ -155,5 +160,27 @@ mod tests {
         };
         assert_eq!(wire.encode(&frame), "p1 1000 0 0 0 0 0 0\n");
         assert_eq!(wire.quit(), Some("quit"));
+    }
+
+    #[test]
+    fn chihiro_stick_includes_dpad_menu_navigation_and_pedals() {
+        let mut wire = Stick(Cabinet::new(StickLayout::Chihiro));
+        let frame = Frame {
+            controls: Controls {
+                steer: 0.5,
+                accel: 1.0,
+                buttons: Button::Start.bit() | Button::GearUp.bit(),
+                ..Controls::default()
+            },
+            dpad: rea_launcher::pad::DPAD_DOWN,
+            ..Frame::default()
+        };
+        let want_buttons = rea_launcher::wal::button::START
+            | rea_launcher::wal::button::B1
+            | rea_launcher::wal::button::DOWN;
+        assert_eq!(
+            wire.encode(&frame),
+            format!("p1 {want_buttons:x} 16384 0 0 0 32767 0\n")
+        );
     }
 }

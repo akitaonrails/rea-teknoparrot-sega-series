@@ -14,8 +14,8 @@ main file (`crates/sega-core/src/catalog.rs`).
 | Game | Board | Main file | What runs it |
 |---|---|---|---|
 | OutRun 2 SP SDX (2006) | Sega Lindbergh Yellow (Linux, x86) | `or2g/disk0/Jennifer/Jennifer` (ELF) | lindbergh-loader, natively |
-| OutRun 2 SP Special Tours (2004) | Sega Chihiro (Xbox-based) | `outrun2.xbe` | xemu Chihiro fork (`Tovarichtch/xemu`), FATX `.bin` packed by the launcher |
-| Crazy Taxi High Roller (2003) | Sega Chihiro | `ctx_ac[r].xbe` | xemu Chihiro fork (`Tovarichtch/xemu`), FATX `.bin` packed by the launcher |
+| OutRun 2 SP Special Tours (2004) | Sega Chihiro (Xbox-based) | `outrun2.xbe` | xbased (`crazyriddler/xbased`, `patches/xbased/0001`, Our own: C4), opened directly from the read-only dump folder |
+| Crazy Taxi High Roller (2003) | Sega Chihiro | `ctx_ac[r].xbe` | xbased (`crazyriddler/xbased`, `patches/xbased/0001`, Our own: C4), opened directly from the read-only dump folder |
 | SEGA Rally 3 (2008) | Sega Europa-R (Windows XP PC) | `Rally/Rally.exe` (32-bit) | windowsarcadeloader under Wine |
 | SEGA Racing Classic (2009) | Sega RingWide (Windows Embedded) | `d1a.exe` (32-bit) | windowsarcadeloader under Wine |
 | F355 Challenge 2, twin (2001) | Sega NAOMI (cartridge, MAME set `f355twn2`, unzipped) | `epr-23399.ic22` | Flycast: the set packed into a stored zip by the launcher, `f355bios.zip` from the player's BIOS folder |
@@ -34,7 +34,8 @@ main file (`crates/sega-core/src/catalog.rs`).
 | [winetricks](https://github.com/Winetricks/winetricks) | windowsarcadeloader installs native XACT/XAudio2 with it (the RingWide sound thread crashes on Wine's own) | LGPL-2.1+ | yes | **bundled**, pinned |
 | [FFBArcadePlugin](https://github.com/Boomslangnz/FFBArcadePlugin) (Boomslangnz) | Force feedback for many TeknoParrot games through a DLL in the game folder | GPL-3.0 | moved to the closed FFBlaster | not used: windowsarcadeloader plays the games' force feedback itself (`out` lines), and lindbergh-loader the drive board |
 | [Flycast](https://github.com/flyinghead/flycast) | Dreamcast/NAOMI emulator; runs multiboard NAOMI games (F355 Twin and Deluxe) as one process per board, linked by shared memory; boot sometimes hangs at "being named..." (flycast#1909, #1630, open) | GPL-2.0 | yes (2.7, 2026) | **bundled** (its Linux AppImage, pinned) for F355; the launcher shows only the slave board, restarts a hung boot and pins the boards to alike cores (RUNTIME_NOTES). Its Windows build starts slaves by its own path (`GetModuleFileNameW`), so there the launcher hides the master's window instead, and reads the boards' log from Flycast's `LogServer` (UDP) |
-| [xemu Chihiro fork](https://github.com/Tovarichtch/xemu) (Tovarichtch) | Low-level Sega Chihiro emulation (V850 media board, AN2131, JVS, network board, Sega 838 drive-board FFB); runs FATX `.bin` netboot images natively on Linux and Windows | GPL-2.0 | yes (`Playtest-v2`, 2026) | **bundled** (Linux AppImage + Windows zip, pinned) for OutRun 2 SP Special Tours and Crazy Taxi High Roller; the launcher packs each extracted TeknoParrot dump into a FATX `.bin` image in its runtime (`sega-core::fatx`) |
+| [xemu Chihiro fork](https://github.com/Tovarichtch/xemu) (Tovarichtch) | Low-level Sega Chihiro emulation (V850 media board, AN2131, JVS, network board, Sega 838 drive-board FFB); runs FATX `.bin` netboot images natively on Linux and Windows | GPL-2.0 | yes (`Playtest-v2`, 2026) | superseded by `xbased`: required 6 MAME Chihiro BIOS/EEPROM files, ~880 MiB FATX `.bin` repacking, per-device JVS axis config generation, and rendered Crazy Taxi High Roller `.mvs` attract movies black |
+| [xbased](https://github.com/crazyriddler/xbased) (crazyriddler) | QEMU-free native Xbox and Sega Chihiro emulator (x86-32 to x86-64 translator, reimplemented Xbox kernel, Vulkan HLE renderer up to 8x + FSR1, HLE Chihiro media board, JVS, auto Free Play NVRAM, and Sega 838 motor-board force feedback); opens extracted dump folders directly `O_RDONLY` with zero BIOS files | GPL-3.0-or-later | yes (`v1.3.1`, 2026-12) | **bundled** (Linux and Windows, built from pinned commit `726d76e` with `patches/xbased/0001`, Our own: C4) for OutRun 2 SP Special Tours and Crazy Taxi High Roller |
 
 ## 3. What the games' own files say
 
@@ -84,7 +85,7 @@ partitions and the Xbox BIOS, but not the three EEPROMs.
 | SEGA Rally 3, SEGA Racing Classic | the launcher (SDL), fed to windowsarcadeloader's `--input-pipe` (`patches/wal/0001`) | windowsarcadeloader's `out` lines (constant, centring, rumble), played by the launcher on the wheel through SDL, scaled by the player's strength |
 | OutRun 2 SP SDX | lindbergh-loader itself (SDL: `controls.ini`) | lindbergh-loader's drive board emulation (SDL haptics) |
 | Daytona Championship USA | the launcher, through windowsarcadeloader's input pipe (the board is a DirectInput "SEGA IO Controller") | the Shell's InpWrapper helper, emulated by the payload: parallel-port bytes (strength and direction, SEGA Rally 3's encoding) become `out` lines |
-| Chihiro | to be decided with its route | |
+| Chihiro (OutRun 2 SP Special Tours, Crazy Taxi High Roller) | the launcher (SDL, calibrated `wheel.ini` including split-USB pedals), fed to `xbased --input-pipe` (`patches/xbased/0001`, Our own: C4) | xbased's Chihiro motor-board forces (`nc_wheel_force`: spring, constant torque, damper) emitted as `out 0 2`, `out 0 1`, `out 0 3` lines and shaped by the launcher (`Shaping::DIRECT_DRIVE` / `GEARED`, 50% default on direct-drive bases) |
 
 Steering lock defaults to 270°, the cabinets' (SDK `SteeringLock::DEFAULT`).
 

@@ -71,7 +71,7 @@ sega-launcher — the Sega arcade racers on TeknoParrot dumps
 
   sega-launcher                          open the window (games, settings, controls)
   sega-launcher --library <folder>       add a folder with your games (repeatable)
-  sega-launcher --bios <folder>          your BIOS folder (Chihiro files, f355bios.zip)
+  sega-launcher --bios <folder>          your BIOS folder (f355bios.zip)
   sega-launcher --list                   list the games found and their state
   sega-launcher --check [<game>]         check a game (or all) can start, without starting
   sega-launcher --play <game> [options]  start a game (or2sdx, or2sp, cthr, sr3, src, dcusa, f355)
@@ -91,7 +91,7 @@ Options (saved in that game's settings):
 Test options for --play:
   --headless               run in an invisible display
   --no-input               no controller input
-  --input-script <file>    timed inputs (windowsarcadeloader games)
+  --input-script <file>    timed inputs (windowsarcadeloader and Chihiro games)
   --seconds <n>            stop the game after n seconds
 
   sega-launcher --help                   this text
@@ -126,7 +126,7 @@ sega-launcher — the Sega arcade racers on TeknoParrot dumps
 
   sega-launcher                          open the window (games, settings, controls)
   sega-launcher --library <folder>       add a folder with your games (repeatable)
-  sega-launcher --bios <folder>          your BIOS folder (Chihiro files, f355bios.zip)
+  sega-launcher --bios <folder>          your BIOS folder (f355bios.zip)
   sega-launcher --list                   list the games found and their state
   sega-launcher --check [<game>]         check a game (or all) can start, without starting
   sega-launcher --play <game> [options]  start a game (or2sdx, or2sp, cthr, sr3, src, dcusa, f355)
@@ -146,7 +146,7 @@ Options (saved in that game's settings):
 Test options for --play:
   --headless               run in an invisible display
   --no-input               no controller input
-  --input-script <file>    timed inputs (windowsarcadeloader games)
+  --input-script <file>    timed inputs (windowsarcadeloader and Chihiro games)
   --seconds <n>            stop the game after n seconds
 
   sega-launcher --help                   this text
@@ -169,7 +169,7 @@ sega-launcher — the Sega arcade racers on TeknoParrot dumps
 
   sega-launcher                          open the window (games, settings, controls)
   sega-launcher --library <folder>       add a folder with your games (repeatable)
-  sega-launcher --bios <folder>          your BIOS folder (Chihiro files, f355bios.zip)
+  sega-launcher --bios <folder>          your BIOS folder (f355bios.zip)
   sega-launcher --list                   list the games found and their state
   sega-launcher --check [<game>]         check a game (or all) can start, without starting
   sega-launcher --play <game> [options]  start a game (or2sdx, or2sp, cthr, sr3, src, dcusa, f355)
@@ -189,7 +189,7 @@ Options (saved in that game's settings):
 Test options for --play:
   --headless               run in an invisible display
   --no-input               no controller input
-  --input-script <file>    timed inputs (windowsarcadeloader games)
+  --input-script <file>    timed inputs (windowsarcadeloader and Chihiro games)
   --seconds <n>            stop the game after n seconds
 
   sega-launcher --help                   this text
@@ -205,7 +205,7 @@ sega-launcher — the Sega arcade racers on TeknoParrot dumps
 
   sega-launcher                          open the window (games, settings, controls)
   sega-launcher --library <folder>       add a folder with your games (repeatable)
-  sega-launcher --bios <folder>          your BIOS folder (Chihiro files, f355bios.zip)
+  sega-launcher --bios <folder>          your BIOS folder (f355bios.zip)
   sega-launcher --list                   list the games found and their state
   sega-launcher --check [<game>]         check a game (or all) can start, without starting
   sega-launcher --play <game> [options]  start a game (or2sdx, or2sp, cthr, sr3, src, dcusa, f355)
@@ -225,7 +225,7 @@ Options (saved in that game's settings):
 Test options for --play:
   --headless               run in an invisible display
   --no-input               no controller input
-  --input-script <file>    timed inputs (windowsarcadeloader games)
+  --input-script <file>    timed inputs (windowsarcadeloader and Chihiro games)
   --seconds <n>            stop the game after n seconds
 
   sega-launcher --help                   this text
@@ -241,7 +241,7 @@ sega-launcher — the Sega arcade racers on TeknoParrot dumps
 
   sega-launcher                          open the window (games, settings, controls)
   sega-launcher --library <folder>       add a folder with your games (repeatable)
-  sega-launcher --bios <folder>          your BIOS folder (Chihiro files, f355bios.zip)
+  sega-launcher --bios <folder>          your BIOS folder (f355bios.zip)
   sega-launcher --list                   list the games found and their state
   sega-launcher --check [<game>]         check a game (or all) can start, without starting
   sega-launcher --play <game> [options]  start a game (or2sdx, or2sp, cthr, sr3, src, dcusa, f355)
@@ -261,7 +261,7 @@ Options (saved in that game's settings):
 Test options for --play:
   --headless               run in an invisible display
   --no-input               no controller input
-  --input-script <file>    timed inputs (windowsarcadeloader games)
+  --input-script <file>    timed inputs (windowsarcadeloader and Chihiro games)
   --seconds <n>            stop the game after n seconds
 
   sega-launcher --help                   this text
@@ -277,7 +277,7 @@ sega-launcher — the Sega arcade racers on TeknoParrot dumps
 
   sega-launcher                          open the window (games, settings, controls)
   sega-launcher --library <folder>       add a folder with your games (repeatable)
-  sega-launcher --bios <folder>          your BIOS folder (Chihiro files, f355bios.zip)
+  sega-launcher --bios <folder>          your BIOS folder (f355bios.zip)
   sega-launcher --list                   list the games found and their state
   sega-launcher --check [<game>]         check a game (or all) can start, without starting
   sega-launcher --play <game> [options]  start a game (or2sdx, or2sp, cthr, sr3, src, dcusa, f355)
@@ -297,7 +297,7 @@ Options (saved in that game's settings):
 Test options for --play:
   --headless               run in an invisible display
   --no-input               no controller input
-  --input-script <file>    timed inputs (windowsarcadeloader games)
+  --input-script <file>    timed inputs (windowsarcadeloader and Chihiro games)
   --seconds <n>            stop the game after n seconds
 
   sega-launcher --help                   this text
@@ -313,7 +313,7 @@ sega-launcher — the Sega arcade racers on TeknoParrot dumps
 
   sega-launcher                          open the window (games, settings, controls)
   sega-launcher --library <folder>       add a folder with your games (repeatable)
-  sega-launcher --bios <folder>          your BIOS folder (Chihiro files, f355bios.zip)
+  sega-launcher --bios <folder>          your BIOS folder (f355bios.zip)
   sega-launcher --list                   list the games found and their state
   sega-launcher --check [<game>]         check a game (or all) can start, without starting
   sega-launcher --play <game> [options]  start a game (or2sdx, or2sp, cthr, sr3, src, dcusa, f355)
@@ -333,7 +333,7 @@ Options (saved in that game's settings):
 Test options for --play:
   --headless               run in an invisible display
   --no-input               no controller input
-  --input-script <file>    timed inputs (windowsarcadeloader games)
+  --input-script <file>    timed inputs (windowsarcadeloader and Chihiro games)
   --seconds <n>            stop the game after n seconds
 
   sega-launcher --help                   this text
@@ -349,7 +349,7 @@ sega-launcher — the Sega arcade racers on TeknoParrot dumps
 
   sega-launcher                          open the window (games, settings, controls)
   sega-launcher --library <folder>       add a folder with your games (repeatable)
-  sega-launcher --bios <folder>          your BIOS folder (Chihiro files, f355bios.zip)
+  sega-launcher --bios <folder>          your BIOS folder (f355bios.zip)
   sega-launcher --list                   list the games found and their state
   sega-launcher --check [<game>]         check a game (or all) can start, without starting
   sega-launcher --play <game> [options]  start a game (or2sdx, or2sp, cthr, sr3, src, dcusa, f355)
@@ -369,7 +369,7 @@ Options (saved in that game's settings):
 Test options for --play:
   --headless               run in an invisible display
   --no-input               no controller input
-  --input-script <file>    timed inputs (windowsarcadeloader games)
+  --input-script <file>    timed inputs (windowsarcadeloader and Chihiro games)
   --seconds <n>            stop the game after n seconds
 
   sega-launcher --help                   this text
@@ -385,7 +385,7 @@ sega-launcher — the Sega arcade racers on TeknoParrot dumps
 
   sega-launcher                          open the window (games, settings, controls)
   sega-launcher --library <folder>       add a folder with your games (repeatable)
-  sega-launcher --bios <folder>          your BIOS folder (Chihiro files, f355bios.zip)
+  sega-launcher --bios <folder>          your BIOS folder (f355bios.zip)
   sega-launcher --list                   list the games found and their state
   sega-launcher --check [<game>]         check a game (or all) can start, without starting
   sega-launcher --play <game> [options]  start a game (or2sdx, or2sp, cthr, sr3, src, dcusa, f355)
@@ -405,7 +405,7 @@ Options (saved in that game's settings):
 Test options for --play:
   --headless               run in an invisible display
   --no-input               no controller input
-  --input-script <file>    timed inputs (windowsarcadeloader games)
+  --input-script <file>    timed inputs (windowsarcadeloader and Chihiro games)
   --seconds <n>            stop the game after n seconds
 
   sega-launcher --help                   this text
@@ -415,13 +415,13 @@ $ sega-launcher --play f355 --input-script <tmp>/s.txt
 exit 2
 -- stdout
 -- stderr
-f355 doesn't take --input-script: it reads its controls itself (the script feeds windowsarcadeloader games)
+f355 doesn't take --input-script: it reads its controls itself (the script feeds windowsarcadeloader and Chihiro games)
 
 sega-launcher — the Sega arcade racers on TeknoParrot dumps
 
   sega-launcher                          open the window (games, settings, controls)
   sega-launcher --library <folder>       add a folder with your games (repeatable)
-  sega-launcher --bios <folder>          your BIOS folder (Chihiro files, f355bios.zip)
+  sega-launcher --bios <folder>          your BIOS folder (f355bios.zip)
   sega-launcher --list                   list the games found and their state
   sega-launcher --check [<game>]         check a game (or all) can start, without starting
   sega-launcher --play <game> [options]  start a game (or2sdx, or2sp, cthr, sr3, src, dcusa, f355)
@@ -441,7 +441,7 @@ Options (saved in that game's settings):
 Test options for --play:
   --headless               run in an invisible display
   --no-input               no controller input
-  --input-script <file>    timed inputs (windowsarcadeloader games)
+  --input-script <file>    timed inputs (windowsarcadeloader and Chihiro games)
   --seconds <n>            stop the game after n seconds
 
   sega-launcher --help                   this text

@@ -88,12 +88,15 @@ pub fn default_pad_map() -> PadMap<Button> {
     ])
 }
 
-/// Which cabinet a windowsarcadeloader game has.
+/// Which cabinet an `--input-pipe` game has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StickLayout {
     /// SEGA Rally 3 (`europar/sega-rally-3`): b1/b2 shift up/down, b3 view
     /// change, b4 handbrake.
     Sequential,
+    /// Sega Chihiro (`xbased --input-pipe`): b1/b2 shift up/down, b3 view
+    /// change, b4 action/music, plus D-pad bits for operator test menus.
+    Chihiro,
     /// SEGA Racing Classic (`ringedge/sega-racing-classic`): a 4-speed H
     /// lever on b1–b4 (gear 1–4, held while in that gear; none is
     /// neutral) and four view buttons on up/down/left/right.
@@ -172,7 +175,7 @@ impl Cabinet {
                 }
                 view(&mut bits, self.prev, &mut self.view);
             }
-            StickLayout::Sequential => {
+            StickLayout::Sequential | StickLayout::Chihiro => {
                 for (b, bit) in [
                     (Button::GearUp, wal::B1),
                     (Button::GearDown, wal::B2),
@@ -199,10 +202,16 @@ impl Cabinet {
         bits
     }
 
-    /// Player 1's line for `arcade-launcher --input-pipe`
+    /// Player 1's line for `--input-pipe`
     /// (`p1 <buttons hex> <lx> <ly> <rx> <ry> <accel> <brake>`).
     pub fn pipe_line(&mut self, r: &Read) -> String {
-        Stick::driving(self.buttons(r), r).line()
+        self.pipe_line_with_extra(r, 0)
+    }
+
+    /// [`Cabinet::pipe_line`] with extra `wal` button bits ORed in (e.g. D-pad
+    /// menu navigation on Chihiro cabinets).
+    pub fn pipe_line_with_extra(&mut self, r: &Read, extra_buttons: u32) -> String {
+        Stick::driving(self.buttons(r) | extra_buttons, r).line()
     }
 }
 
@@ -296,5 +305,14 @@ mod tests {
         let r = read_pad(&settings, &pad, None);
         let line = Cabinet::new(StickLayout::Sequential).pipe_line(&r);
         assert_eq!(line, "p1 1000 -32767 0 0 0 32767 0");
+    }
+
+    #[test]
+    fn chihiro_keeps_shifts_view_action_and_extra_dpad_bits() {
+        let mut c = Cabinet::new(StickLayout::Chihiro);
+        let r = read(&[Button::Start, Button::GearUp, Button::View, Button::Test]);
+        let line = c.pipe_line_with_extra(&r, wal::UP | wal::DOWN);
+        let want = wal::START | wal::B1 | wal::B3 | wal::TEST | wal::UP | wal::DOWN;
+        assert_eq!(line, format!("p1 {want:x} 0 0 0 0 0 0"));
     }
 }

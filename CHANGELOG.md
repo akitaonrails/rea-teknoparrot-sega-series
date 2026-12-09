@@ -6,6 +6,31 @@ All notable changes to this launcher. The format follows
 
 ## Unreleased
 
+### Changed
+
+- Replaced `Tovarichtch/xemu` with `xbased` 1.3.1 (`crazyriddler/xbased`,
+  GPL-3.0-or-later, built from pinned source with `patches/xbased/0001`) for
+  OutRun 2 SP Special Tours and Crazy Taxi High Roller on Linux and Windows:
+  - Both Chihiro games now open your read-only dump folders directly in place,
+    removing all six MAME Chihiro BIOS and EEPROM prerequisites and eliminating
+    the ~880 MiB FATX `.bin` repacking step (upgrading runtimes automatically
+    reclaim any leftover `<game>.bin` image). Only F355 Challenge 2 still needs
+    a BIOS folder (`f355bios.zip`).
+  - Added `--input-pipe` to `xbased` so the launcher's own SDL input service
+    drives both Chihiro games: calibrated multi-device wheels and split-USB
+    pedals (`wheel.ini`), custom pad bindings (`controls.cfg`), steering lock,
+    direct-drive 50 % auto gain and damped force-feedback shaping (`#6`), and
+    `--input-script` automated runs now apply to OutRun 2 SP Special Tours and
+    Crazy Taxi High Roller.
+  - Fixed Linux case-insensitive `boot.id` XBE resolution (`\OUTRUN2.XBE` vs
+    `outrun2.xbe`) and enabled Chihiro DIMM RAM disc speed (`devtime=0`) so
+    Crazy Taxi High Roller streams straight into attract mode and gameplay at
+    60 fps on Vulkan with internal scaling up to 8x and FSR 1.
+  - Chihiro NVRAM (`chihiro/*.nv`, with Free Play auto-enabled) and
+    `eeprom.bin` mirror between `runtimes/<game>/xbased/hdd/` and
+    `saves/<game>/`, while leaving any existing files in `saves/<game>/`
+    untouched.
+
 ## 0.8.2 - 2026-12-07
 
 ### Changed

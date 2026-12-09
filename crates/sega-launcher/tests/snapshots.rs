@@ -127,13 +127,14 @@ fn components() -> Components {
         winetricks: "/c/winetricks".into(),
         directx: "/c/directx".into(),
         flycast: "/c/flycast".into(),
-        xemu: "/c/xemu".into(),
+        xbased: "/c/xbased".into(),
         launcher: "/pkg/sega-launcher".into(),
     }
 }
 
 fn places(g: &Game) -> Places {
     Places {
+        game_dir: PathBuf::from("/dump").join(g.slug),
         runtime: PathBuf::from("/d/runtimes").join(g.slug),
         wal_root: "/d/wal".into(),
         wheel: None,
@@ -199,7 +200,7 @@ fn launch_plan_variants() {
         }
         // a Fanatec CSL DD with the pedals in its base (rea-launcher-sdk#5),
         // for each emulator that reads the wheel itself
-        for slug in ["or2sdx", "or2sp", "f355"] {
+        for slug in ["or2sdx", "f355"] {
             let g = sega_core::catalog::by_slug(slug).unwrap();
             let wheel = Places {
                 wheel: Some(csl_dd()),

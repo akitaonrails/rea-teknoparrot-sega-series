@@ -48,7 +48,7 @@ if [ "$os" = linux ]; then
 	bin=$root/dist/linux
 	[ -f "$bin/sega-launcher" ] || die "missing $bin/sega-launcher - build it first"
 	[ -f "$bin/lib/libSDL2-2.0.so.0" ] || die "missing $bin/lib/libSDL2-2.0.so.0"
-	"$root/scripts/build-components.sh" "$comps" lindbergh wal runner winetricks cabextract directx flycast xemu assets
+	"$root/scripts/build-components.sh" "$comps" lindbergh wal runner winetricks cabextract directx flycast xbased assets
 	install -m 755 "$bin/sega-launcher" "$out/sega-launcher"
 	cp "$root/packaging/appimage/sega-launcher.png" "$out/sega-launcher.png"
 	cp "$root/packaging/appimage/sega-launcher.desktop" "$out/sega-launcher.desktop"
@@ -68,13 +68,15 @@ if [ "$os" = linux ]; then
 	cp -r "$comps/directx" "$out/components/directx"
 	cp -r "$comps/flycast" "$out/components/flycast"
 	mv "$out/components/flycast/LICENSE" "$out/licenses/Flycast-LICENSE.txt"
-	cp -r "$comps/xemu" "$out/components/xemu"
-	mv "$out/components/xemu/LICENSE" "$out/licenses/xemu-LICENSE.txt"
+	cp -r "$comps/xbased" "$out/components/xbased"
+	mv "$out/components/xbased/COPYING" "$out/licenses/xbased-LICENSE.txt"
+	mv "$out/components/xbased/licenses" "$out/licenses/xbased-libraries"
+	rm -f "$out/components/xbased/.stamp"
 else
 	exe=${CARGO_TARGET_DIR:-$root/target}/x86_64-pc-windows-gnu/release/sega-launcher.exe
 	[ -f "$exe" ] || die "missing $exe - run sdk/packaging/build-launcher.sh windows sega-launcher"
 	[ -f "$root/dist/sdl2/SDL2.dll" ] || die "missing dist/sdl2/SDL2.dll"
-	"$root/scripts/build-components.sh" "$comps" wal flycast-win xemu-win assets
+	"$root/scripts/build-components.sh" "$comps" wal flycast-win xbased-win assets
 	cp "$exe" "$root/dist/sdl2/SDL2.dll" "$out/"
 	for l in "$root"/dist/sdl2/SDL2-*/LICENSE.txt; do
 		cp "$l" "$out/licenses/SDL2-LICENSE.txt"
@@ -83,11 +85,13 @@ else
 	# Remove WAL profile files with colons (e.g. SegaRally2Resolution-4:3.cfg)
 	# that are illegal filenames on Windows and abort zip extraction (#1).
 	find "$out/components/wal/systemprofiles" -name '*:*' -delete
-	mkdir -p "$out/components/flycast" "$out/components/xemu"
+	mkdir -p "$out/components/flycast"
 	cp "$comps/flycast-win/flycast.exe" "$out/components/flycast/"
 	cp "$comps/flycast-win/LICENSE" "$out/licenses/Flycast-LICENSE.txt"
-	cp "$comps/xemu-win/xemu.exe" "$out/components/xemu/"
-	cp "$comps/xemu-win/LICENSE" "$out/licenses/xemu-LICENSE.txt"
+	cp -r "$comps/xbased-win" "$out/components/xbased"
+	mv "$out/components/xbased/COPYING" "$out/licenses/xbased-LICENSE.txt"
+	mv "$out/components/xbased/licenses" "$out/licenses/xbased-libraries"
+	rm -f "$out/components/xbased/.stamp"
 fi
 
 cp "$root/packaging/README-player.txt" "$out/README.txt"

@@ -3,5 +3,4 @@
 runner GloriousEggroll/proton-ge-custom GE-Proton*-x86_64.tar.gz
 flycast flyinghead/flycast flycast-x86_64-*.AppImage
 flycast-win flyinghead/flycast flycast-win64-*.zip
-xemu Tovarichtch/xemu xemu-*-x86_64.AppImage
-xemu-win Tovarichtch/xemu xemu-*-windows-x86_64.zip
+librashader-win SnowflakePowered/librashader librashader-x86_64-windows-*-optimized.zip

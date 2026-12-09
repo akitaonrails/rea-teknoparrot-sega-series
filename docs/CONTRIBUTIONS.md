@@ -17,6 +17,7 @@ fix can't be shared, the RESEARCH.md row says `no draft: <reason>` instead.
 | C1 | `--input-pipe` for windowsarcadeloader's launcher: a frontend feeds the virtual stick on stdin and reads the force feedback outputs on stdout | aderumier/windowsarcadeloader (pull request) | `patches/wal/0001`; races in SEGA Rally 3, SEGA Racing Classic, Daytona driven through it | draft |
 | C2 | windowsarcadeloader's Windows host build (`crates/winhost`): its run on Windows itself, no Wine | aderumier/windowsarcadeloader (pull request) | `patches/wal/0003`; built for x86_64-pc-windows-gnu, not yet run on Windows | needs verification |
 | C3 | Daytona Championship USA profile (`segashell`): the game's DYT Shell protocol, the InpWrapper force feedback helper, the security challenge switched off | aderumier/windowsarcadeloader (pull request) | `patches/wal/0004`; races verified headless (docs/RUNTIME_NOTES.md) | draft |
+| C4 | Linux case-insensitive `boot.id` XBE lookup, Chihiro DIMM RAM disc speed (`devtime=0`), `XBASED_DATA_DIR` override, and `--input-pipe` driving + force-feedback protocol | crazyriddler/xbased (pull request) | `patches/xbased/0001`; OutRun 2 SP Special Tours and Crazy Taxi High Roller verified headless at 4x Vulkan + FSR1 with live motor-board FFB (docs/RUNTIME_NOTES.md) | draft |
 
 ## Drafts
 
@@ -50,3 +51,14 @@ apply in order on commit `4f42c6d`):
 > buttons (races in automatic).
 
 The Windows host (C2) waits for a run on real Windows before it is offered.
+
+### C4: pull request to xbased
+
+From `patches/xbased/0001-rea-launcher-chihiro-and-input-pipe.patch` (applies on commit `726d76e026f5cb64ab656ba5bece5db219026282`, tag `v1.3.1`):
+
+> **Title:** Chihiro: case-insensitive Linux `boot.id` lookup, fast DIMM disc timing, and `--input-pipe`
+>
+> Three small fixes found while testing extracted Sega Chihiro dumps on Linux, plus an optional launcher pipe:
+> 1. `nc_fold_xbe_path` (`native/core/fold_image.c`): `boot.id` in OutRun 2 SP Special Tours names `\OUTRUN2.XBE` in upper case while extracted dumps on Linux often have `outrun2.xbe` in lower case; walk path segments with `strcasecmp` when `stat` misses so passing the directory path works on case-sensitive filesystems.
+> 2. `nc_io_title_disc_fast` (`native/kernel/io.c`): Chihiro cabinets run from DIMM RAM rather than an Xbox optical DVD drive; defaulting Chihiro titles to fast disc timing avoids a >20 s black-screen stall when Crazy Taxi High Roller streams `Media/bank*.mdl` into attract mode.
+> 3. `--input-pipe` (`native/app/input_pipe.c`) and `XBASED_DATA_DIR`: lets an arcade frontend feed calibrated multi-device wheels/pedals on stdin (`p1 <buttons hex> <lx> <ly> <rx> <ry> <accel> <brake>`, `quit`) and read Chihiro motor-board spring, constant-torque, and damper outputs on stdout (`out 0 <id> <val>`). Used by https://github.com/akitaonrails/rea-teknoparrot-sega-series.

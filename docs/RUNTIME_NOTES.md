@@ -151,10 +151,22 @@ lines, 0 leftovers; `cthr --headless --seconds 45` played the attract
 ended its Xwayland). The released 0.4.0 does the same on this machine, so
 it isn't this update's; the save is written first.
 
+## Chihiro through xbased (`crazyriddler/xbased` `v1.3.1`, 2026-12-08)
+
+Replaced `Tovarichtch/xemu` with `crazyriddler/xbased` (`726d76e`, `v1.3.1`, GPL-3.0-or-later) plus `patches/xbased/0001-rea-launcher-chihiro-and-input-pipe.patch`:
+
+| Run | Result |
+|---|---|
+| Stock `xbased 1.3.1`, directory path on Linux (`OutRun 2 SP Special Tours`) | Failed with `"no XDVDFS volume found"` because `boot.id` names `\OUTRUN2.XBE` in upper case while the file on disk is `outrun2.xbe`; fixed in `patches/xbased/0001` (`nc_fold_xbe_path` case-insensitive segment lookup). |
+| Stock `xbased 1.3.1`, `Crazy Taxi High Roller` | Simulated Xbox DVD speed (`devtime=2`, 6.9 MB/s) stalled streaming `Media/bank*.mdl` on a black screen for >20 s entering attract mode; fixed in `patches/xbased/0001` (`nc_io_title_disc_fast` returns `true` for Chihiro titles, and `xbased.ini` sets `devtime=0`), booting straight into `FREE PLAY` and 3D `WEST COAST` attract scenes at 59.9 fps. |
+| Patched `xbased --input-pipe` on `OutRun 2 SP Special Tours` (4x Vulkan + FSR1, `bwrap --ro-bind` dump, zero BIOS files) | Booted directly from the read-only dump folder with zero BIOS files and zero FATX `.bin` repacking, wrote `hdd/eeprom.bin` (256 B) and `hdd/chihiro/SBJE OutRun2 Special Tours.nv` (73,984 B, Free Play auto-enabled), drove through title, mode select, car/transmission select and race entry over `p1` stdin lines, emitted Chihiro motor-board spring and constant torque (`out 0 2 598`, `out 0 1 -626`), and exited cleanly on `quit` after saving its Vulkan pipeline cache. |
+| Cross-compiled Windows `xbased.exe` (`clang --target=x86_64-w64-mingw32 -fuse-ld=lld`) | Linked statically against C/C++/winpthread/zlib (`x86_64-w64-mingw32-objdump -p` shows imports from Windows system DLLs only). |
+| Through the launcher (`sega-launcher --play or2sp --render 2560x1920 --headless --input-script ... --seconds 26` and `--play cthr --render 2560x1920 --headless --seconds 22`, fresh `SEGA_DATA`, no `--bios` folder) | Both `--check or2sp` and `--check cthr` reported `ok: ready` without a BIOS folder; both games ran at `render scale 4x` and `disc speed: fast` at 59.9 fps inside `bwrap --ro-bind-try`, exited cleanly (`xbased-app: native core: leaving`, 0 leftover processes), and mirrored `or2sp/chihiro/SBJE OutRun2 Special Tours.nv` (73,984 B), `cthr/chihiro/SBFY CrazyTaxi HighRoller.nv` (73,984 B), and `eeprom.bin` (256 B each) out to `<SEGA_DATA>/saves/`. |
+
 ## Not verified yet
 
 - Visible desktop check of `DISABLE_GAMESCOPE_WSI=1` on SEGA Rally 3, SEGA Racing Classic and Daytona Championship USA on the owner's NVIDIA + Hyprland display.
-- Crazy Taxi High Roller and OutRun 2 SP Special Tours played with controls (pad and wheel/FFB) in `Tovarichtch/xemu`, and on real Windows.
+- Crazy Taxi High Roller and OutRun 2 SP Special Tours in `xbased` with a physical racing wheel on hardware and on real Windows.
 - F355 Challenge 2 played with controls: a pad (Flycast's own layout, read by the master board off screen) and the keyboard (the slave forwards it); wheels aren't mapped for Flycast yet. A visible window and closing it.
 
 - OutRun 2 SP SDX with a wheel: the launcher writes the wheel's SDL GUID and axes into lindbergh-loader's `controls.ini` (steering on the guessed axis, pedals by where they rest, `_INVERTED` when they rest at the top); not tried on hardware.

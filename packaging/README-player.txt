@@ -13,9 +13,8 @@ Linux: run ./sega-launcher from this folder.
 Windows: run sega-launcher.exe.
 
 The first window asks for the folder that holds your game folders. Add it,
-and the launcher lists what it found. For F355 Challenge 2 and the two
-Chihiro games, add your BIOS folder (EmuDeck's bios folder works) under
-Settings, Folders and BIOS.
+and the launcher lists what it found. For F355 Challenge 2, add your BIOS
+folder (EmuDeck's bios folder works) under Settings, Folders and BIOS.
 
 What works today
 ----------------
@@ -23,10 +22,10 @@ What works today
 - SEGA Rally 3, SEGA Racing Classic and Daytona Championship USA: full races
   (Linux; Windows build runs without Wine).
 - OutRun 2 SP SDX: full races (Linux only).
-- OutRun 2 SP Special Tours and Crazy Taxi High Roller: boot and render in
-  xemu (Chihiro fork, Linux and Windows); requires Chihiro BIOS files
-  (chihiro_xbox_bios.bin, fpr21042_m29w160et.bin, ic10/ic11/pc20 EEPROMs,
-  and ver1305.bin for OutRun 2 SP).
+- OutRun 2 SP Special Tours and Crazy Taxi High Roller: run directly from
+  your dump folders in xbased (Linux and Windows, Vulkan up to 4K 4:3 with
+  Free Play, steering lock, and motor-board force feedback; no BIOS files
+  needed).
 - F355 Challenge 2: boots and renders up to 4K (4:3) in Flycast (Linux and
   Windows); requires f355bios.zip. The first start can take a minute or two.
 

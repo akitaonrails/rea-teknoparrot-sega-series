@@ -53,7 +53,7 @@ fn skip(route: Route, name: &str) -> bool {
             name.ends_with(".windowsloader")
                 || matches!(name, "AMFS" | "amfs" | "AppData" | "Y" | "WindowsLoader")
         }
-        Route::Xemu { .. } => name.eq_ignore_ascii_case("teknoparrot.ini"),
+        Route::Xbased => name.eq_ignore_ascii_case("teknoparrot.ini"),
         Route::Flycast { .. } => false,
     }
 }
@@ -128,8 +128,8 @@ pub fn plan(
                 },
             ])
         }
-        // Chihiro dumps are packed into a FATX netboot image (`fatx::pack_dir`).
-        Route::Xemu { .. } => Ok(vec![Op::Dir(rt.to_path_buf())]),
+        // Chihiro dumps are opened directly in place by xbased (`O_RDONLY`).
+        Route::Xbased => Ok(vec![Op::Dir(rt.to_path_buf())]),
         _ => linkfarm::plan(&src, rt, &Sega(game), ls),
     }
 }

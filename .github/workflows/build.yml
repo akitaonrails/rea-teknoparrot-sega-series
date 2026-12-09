@@ -102,8 +102,9 @@ jobs:
       - name: System packages
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends build-essential pkg-config cmake git curl \
-            ca-certificates xz-utils zip unzip lld libsdl2-dev gcc-mingw-w64 mono-mcs mono-devel \
+          apt-get install -y --no-install-recommends build-essential pkg-config cmake ninja-build \
+            clang python3 zlib1g-dev git curl ca-certificates xz-utils zip unzip lld libsdl2-dev \
+            gcc-mingw-w64 g++-mingw-w64-x86-64 mono-mcs mono-devel \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev \
             libxtst-dev libxkbcommon-dev libdrm-dev libgbm-dev libgl-dev libegl-dev libgles-dev \
             libdbus-1-dev libibus-1.0-dev libudev-dev libwayland-dev wayland-protocols libdecor-0-dev \
@@ -153,9 +154,9 @@ jobs:
           tar -tzf SegaRacingLauncher-*-linux-x86_64.tar.gz | grep -q "components/bin/cabextract"
           tar -tzf SegaRacingLauncher-*-linux-x86_64.tar.gz | grep -q "components/directx/directx9/directx_Jun2010_redist.exe"
           tar -tzf SegaRacingLauncher-*-linux-x86_64.tar.gz | grep -q "components/flycast/usr/bin/flycast"
-          tar -tzf SegaRacingLauncher-*-linux-x86_64.tar.gz | grep -q "components/xemu/usr/bin/xemu"
+          tar -tzf SegaRacingLauncher-*-linux-x86_64.tar.gz | grep -q "components/xbased/xbased"
           unzip -l SegaRacingLauncher-*-windows-x86_64.zip | grep -q "components/flycast/flycast.exe"
-          unzip -l SegaRacingLauncher-*-windows-x86_64.zip | grep -q "components/xemu/xemu.exe"
+          unzip -l SegaRacingLauncher-*-windows-x86_64.zip | grep -q "components/xbased/xbased.exe"
           # every file is on the package's allowlist (no game file, no stray build output)
           sh ../../sdk/packaging/smoke-package.sh SegaRacingLauncher-*-linux-x86_64/ ../../packaging/allowlist-linux.txt
           sh ../../sdk/packaging/smoke-package.sh SegaRacingLauncher-*-windows-x86_64.zip ../../packaging/allowlist-windows.txt

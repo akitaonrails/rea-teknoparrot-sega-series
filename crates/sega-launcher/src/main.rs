@@ -64,7 +64,7 @@ const CLI: CliSpec = CliSpec {
     offers: None,
     test_options: &[TestOption {
         flag: "--input-script",
-        help: "timed inputs (windowsarcadeloader games)",
+        help: "timed inputs (windowsarcadeloader and Chihiro games)",
         refuses: Some(script_refused),
     }],
 };
@@ -260,12 +260,15 @@ fn set(paths: &HubPaths, game: &Game, inv: &Invocation) -> Result<(), String> {
         .map_err(|e| format!("Could not save the options: {e}"))
 }
 
-/// Why game `id` doesn't take `--input-script`: only windowsarcadeloader's
-/// games read the launcher's input; the others read the controls
-/// themselves (the script would be ignored).
+/// Why game `id` doesn't take `--input-script`: only windowsarcadeloader
+/// and xbased games read the launcher's input pipe; the others read the
+/// controls themselves (the script would be ignored).
 fn script_refused(id: &str) -> Option<&'static str> {
-    let wal = catalog::by_slug(id).is_some_and(|g| matches!(g.route, Route::Wal { .. }));
-    (!wal).then_some("it reads its controls itself (the script feeds windowsarcadeloader games)")
+    let piped =
+        catalog::by_slug(id).is_some_and(|g| matches!(g.route, Route::Wal { .. } | Route::Xbased));
+    (!piped).then_some(
+        "it reads its controls itself (the script feeds windowsarcadeloader and Chihiro games)",
+    )
 }
 
 /// Whether this run saves library folders or paths in `launcher.cfg`.
@@ -392,7 +395,7 @@ fn play(
     }
     let devices = (!inv.test.no_input
         && inv.test.script.is_none()
-        && matches!(game.route, Route::Wal { .. }))
+        && matches!(game.route, Route::Wal { .. } | Route::Xbased))
     .then(|| input::service(paths, &input::bindings(paths, warn)));
     let feed = if let Some(f) = &inv.test.script {
         let text = std::fs::read_to_string(f).map_err(|e| format!("{}: {e}", f.display()))?;
@@ -533,7 +536,9 @@ mod tests {
                 ["--play", g, "--input-script", "s.txt"].map(String::from),
             )
         };
-        assert!(script("src").is_ok());
+        for g in ["src", "or2sp", "cthr"] {
+            assert!(script(g).is_ok(), "{g}");
+        }
         for g in ["or2sdx", "f355"] {
             let why = script(g).unwrap_err();
             assert!(
@@ -541,10 +546,9 @@ mod tests {
                 "{why}"
             );
         }
-        assert!(
-            cli::usage(&CLI)
-                .contains("--input-script <file>    timed inputs (windowsarcadeloader games)")
-        );
+        assert!(cli::usage(&CLI).contains(
+            "--input-script <file>    timed inputs (windowsarcadeloader and Chihiro games)"
+        ));
     }
 
     #[test]

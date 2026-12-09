@@ -51,13 +51,16 @@ Flycast 2.7 (GPL-2.0): components/flycast
   archive); for a copy of any of them, open an issue at
   https://github.com/akitaonrails/rea-teknoparrot-sega-series/issues
 
-xemu Chihiro fork (GPL-2.0): components/xemu
-  https://github.com/Tovarichtch/xemu/tree/Playtest-v2. The Linux package
-  holds its release AppImage xemu-0.8.134-406-g0d44d803b2-x86_64.AppImage,
-  unpacked, unmodified; the Windows package its release
-  xemu-0.8.134-406-g0d44d803b2-windows-x86_64.zip's xemu.exe, unmodified.
-  For a copy of the source, open an issue at
-  https://github.com/akitaonrails/rea-teknoparrot-sega-series/issues
+xbased 1.3.1 (GPL-3.0-or-later): components/xbased
+  https://github.com/crazyriddler/xbased at commit
+  726d76e026f5cb64ab656ba5bece5db219026282 (tag v1.3.1), built from source with
+  the launcher's patches/xbased applied (in the launcher's source:
+  patches/xbased/*.patch). Its pinned third-party libraries (SDL3, Zydis,
+  Zycore, libslirp, xxHash, volk, glslang, SPIRV-Reflect, Vulkan-Headers,
+  nv2a_vsh_cpu, libchdr, GDOX, libusb, librashader 0.12.0, and zlib 1.3.1 on
+  Windows) are listed at exact commits in xbased's tools/fetch_deps.sh and
+  scripts/build-components.sh; their licence notices are in
+  licenses/xbased-libraries/ and licenses/xbased-LICENSE.txt.
 
 Microsoft DirectX June 2010 redistributable, Linux package only:
   components/directx (Microsoft's licence, redistributable)

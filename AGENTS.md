@@ -33,7 +33,7 @@ Then `docs/RESEARCH.md` (what runs each game and why) and
 
 - **DRM exception** (2026-11-14): maintained community loaders that answer the
   cabinets' keychips, security and I/O boards are approved (lindbergh-loader,
-  windowsarcadeloader, Cxbx-Reloaded). Never write a crack of our own, never
+  windowsarcadeloader, xbased). Never write a crack of our own, never
   ship or point to game files.
 - **TeknoParrot's own binaries** are allowed where an open route doesn't work
   (2026-11-14), but its core refuses Wine with a VMProtect "virtual machine"
@@ -52,13 +52,13 @@ Then `docs/RESEARCH.md` (what runs each game and why) and
 | `crates/sega-core/src/runtime.rs` | What each game's runtime folder holds (a `linkfarm::Policy`: skipped, copied, opened folders) and F355's packed set |
 | `crates/sega-core/src/settings.rs` | The option table: settings files, flags, `--help`, looks |
 | `crates/sega-core/src/launch.rs` | `plan()`: files, links, command, environment per game |
-| `crates/sega-core/src/input.rs` | Cabinet buttons, pad layout, windowsarcadeloader stick layouts |
+| `crates/sega-core/src/input.rs` | Cabinet buttons, pad layout, `--input-pipe` stick layouts (WAL and Chihiro) |
 | `crates/sega-launcher/src/main.rs`, `paths.rs` | The command line (`rea_launcher::hub::cli`), messages (`hub::fatal`), single instance; the folders and the BIOS path field |
 | `crates/sega-launcher/src/session.rs` | One game run: the runtime, the plan's files, the command line, the run (`group` + `supervise`) and F355's watcher (boards, hang, save) |
-| `crates/sega-launcher/src/input.rs` | What the SDK's input thread (`feeder`) gets: the cabinets' stick lines (a `Wire`), the tuning, lindbergh-loader's wheel |
+| `crates/sega-launcher/src/input.rs` | What the SDK's input thread (`feeder`) gets: the cabinets' stick lines (a `Wire`), the tuning, lindbergh-loader's and Flycast's wheel |
 | `crates/sega-launcher/src/ui.rs`, `ui/` | The hub's backend (`rea_launcher_ui::hub`), its theme, the settings form, and the headless tests and goldens |
-| `scripts/build-components.sh`, `packaging/components.pins` | lindbergh-loader, windowsarcadeloader (patched), and the pinned downloads (GE-Proton, winetricks, the DirectX redistributable, Flycast) through `sdk/packaging/pins.sh` |
-| `patches/wal/` | Our changes to windowsarcadeloader (input pipe, Windows host, profiles) |
+| `scripts/build-components.sh`, `packaging/components.pins` | lindbergh-loader, windowsarcadeloader (patched), xbased (patched, Linux and Windows), and the pinned downloads (GE-Proton, winetricks, cabextract, DirectX redistributable, Flycast, librashader) through `sdk/packaging/pins.sh` |
+| `patches/wal/`, `patches/xbased/` | Our changes to windowsarcadeloader (input pipe, Windows host, profiles) and xbased (Chihiro directory boot, DIMM speed, input pipe) |
 | `docs/RESEARCH.md`, `docs/RUNTIME_NOTES.md`, `docs/CONTRIBUTIONS.md` | Findings, verification, drafts to share |
 
 ## Checks (all must pass before a commit)
@@ -93,12 +93,12 @@ entry, and every change that still needs a real-game check a line in
 - **Editions:** one TeknoParrot dump each (`catalog.rs`); unknown builds are listed with their SHA-256, never started.
 - **Routes:** OutRun 2 SP SDX in lindbergh-loader (Linux only; `SKIP_OUTRUN_CABINET_CHECK` or it stops at 23 s);
   SEGA Rally 3 and SEGA Racing Classic in windowsarcadeloader under GE-Proton's Wine (native XACT);
-  the Chihiro pair in Cxbx-Reloaded (needs MAME's `chihiro` board files);
+  the Chihiro pair in xbased directly from their read-only dump folders (no BIOS files, no FATX image packing, `--input-pipe`);
   Daytona in a windowsarcadeloader profile of our own; F355 Challenge 2 in the bundled
   Flycast (Linux: the launcher's program starts each board, the slave board alone in gamescope;
   Windows: a copy of flycast.exe in the runtime, the master's window hidden, its log over local UDP).
 - **Files the games write:** `Rally/`, `ShellData/` (SR3), `rom/` (SRC), `Jennifer/` and its ranking folders (OR2),
-  `Sega/…` (Daytona): kept as real folders in the runtime (`runtime::opened`).
-- **Wheels:** the launcher owns the wheel for the windowsarcadeloader games (lock, strength, pad fallback);
-  lindbergh-loader reads it itself for OutRun 2 SP SDX.
+  `Sega/…` (Daytona): kept as real folders in the runtime (`runtime::opened`). Chihiro NVRAM (`chihiro/*.nv`) and `eeprom.bin` live under `xbased/hdd/` in the runtime and mirror to `saves/<slug>/`.
+- **Wheels:** the launcher owns the wheel for the windowsarcadeloader and Chihiro (`xbased`) games (lock, strength, direct-drive shaping, split-USB pedals, pad fallback);
+  lindbergh-loader reads it itself for OutRun 2 SP SDX, and Flycast gets an arcade mapping from `wheel.ini` for F355.
 - **Known problems:** see `docs/RUNTIME_NOTES.md` and the README's "Known limitations".

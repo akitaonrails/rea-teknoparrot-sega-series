@@ -8,4 +8,9 @@ components/wal/arcade-launcher.exe
 components/wal/payloads/*
 components/wal/systemprofiles/*
 components/flycast/flycast.exe
-components/xemu/xemu.exe
+components/xbased/xbased.exe
+components/xbased/librashader.dll
+components/xbased/shaders/*
+components/xbased/mods/*
+components/xbased/cheats/*
+components/xbased/fonts/*

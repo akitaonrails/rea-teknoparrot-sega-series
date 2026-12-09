@@ -22,6 +22,7 @@ pub fn runtime_dir(game: &Game, runtime: &Path, host: Host) -> PathBuf {
             Host::Linux => runtime.join("data/flycast"),
             Host::Windows => runtime.join("flycast/data"),
         },
+        Route::Xbased => runtime.join("xbased/hdd"),
         _ => runtime.to_path_buf(),
     }
 }
@@ -47,8 +48,8 @@ pub fn include(game: &Game, rel: &str) -> bool {
                 || lower.starts_with("sega/gamedata/")
                 || lower.starts_with("sega/shelldata/")
         }
-        Route::Xemu { .. } => {
-            !lower.contains('/') && (lower == "eeprom.bin" || lower.ends_with(".qcow2"))
+        Route::Xbased => {
+            lower == "eeprom.bin" || (lower.starts_with("chihiro/") && lower.ends_with(".nv"))
         }
         Route::Flycast { .. } => {
             !lower.contains('/')
@@ -69,7 +70,8 @@ fn scan_dirs(game: &Game) -> &'static [&'static str] {
             "Sega/GameData",
             "Sega/ShellData",
         ],
-        Route::Xemu { .. } | Route::Flycast { .. } => &[""],
+        Route::Xbased => &["", "chihiro"],
+        Route::Flycast { .. } => &[""],
     }
 }
 
@@ -126,6 +128,64 @@ mod tests {
         let f355 = game(GameId::F355Challenge2);
         assert!(include(f355, "f355twn2.zip.eeprom"));
         assert!(!include(f355, "naomi.zip"));
+
+        let or2sp = game(GameId::OutRun2Sp);
+        assert!(include(or2sp, "eeprom.bin"));
+        assert!(include(or2sp, "chihiro/SBJE OutRun2 Special Tours.nv"));
+        assert!(!include(or2sp, "chihiro/cache.bin"));
+        assert!(!include(or2sp, "xbased.log"));
+    }
+
+    #[test]
+    fn xbased_chihiro_nvram_and_eeprom_round_trip_while_legacy_saves_survive() {
+        let t = tempfile::tempdir().unwrap();
+        let rt = t.path().join("runtimes/or2sp");
+        let sv = dir(t.path(), "or2sp");
+        fs::create_dir_all(&sv).unwrap();
+        // Legacy xemu disk image from v0.8.x in the player's saves folder must stay untouched.
+        fs::write(sv.join("or2sp.qcow2"), b"legacy-xemu-save").unwrap();
+
+        let g = game(GameId::OutRun2Sp);
+        sync_before(g, &rt, &sv, Host::Linux).unwrap();
+        let hdd = rt.join("xbased/hdd");
+        fs::create_dir_all(hdd.join("chihiro")).unwrap();
+        fs::write(hdd.join("eeprom.bin"), b"eeprom-v1").unwrap();
+        fs::write(
+            hdd.join("chihiro/SBJE OutRun2 Special Tours.nv"),
+            b"nvram-v1",
+        )
+        .unwrap();
+
+        let mut after = sync_after(g, &rt, &sv, Host::Linux).unwrap();
+        after.sort();
+        assert_eq!(
+            after,
+            vec!["chihiro/SBJE OutRun2 Special Tours.nv", "eeprom.bin"]
+        );
+        assert_eq!(
+            fs::read(sv.join("chihiro/SBJE OutRun2 Special Tours.nv")).unwrap(),
+            b"nvram-v1"
+        );
+        assert_eq!(fs::read(sv.join("eeprom.bin")).unwrap(), b"eeprom-v1");
+        assert_eq!(
+            fs::read(sv.join("or2sp.qcow2")).unwrap(),
+            b"legacy-xemu-save"
+        );
+
+        fs::write(
+            sv.join("chihiro/SBJE OutRun2 Special Tours.nv"),
+            b"restored-nvram",
+        )
+        .unwrap();
+        let before = sync_before(g, &rt, &sv, Host::Windows).unwrap();
+        assert_eq!(
+            before.to_runtime,
+            vec!["chihiro/SBJE OutRun2 Special Tours.nv"]
+        );
+        assert_eq!(
+            fs::read(hdd.join("chihiro/SBJE OutRun2 Special Tours.nv")).unwrap(),
+            b"restored-nvram"
+        );
     }
 
     #[test]

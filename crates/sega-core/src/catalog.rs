@@ -33,9 +33,9 @@ pub enum Route {
         system: &'static str,
         profile: &'static str,
     },
-    /// Sega Chihiro title (packed into a FATX netboot image) in xemu's
-    /// Chihiro fork (`Tovarichtch/xemu`).
-    Xemu { net_firmware: bool },
+    /// Sega Chihiro title opened directly from its read-only folder in xbased
+    /// (`crazyriddler/xbased`), with controls and force feedback piped by the launcher.
+    Xbased,
     /// Sega NAOMI cartridge (a MAME set, here unzipped) in Flycast.
     Flycast { set: &'static str },
 }
@@ -155,7 +155,7 @@ pub const GAMES: &[Game] = &[
         year: 2004,
         board: "Sega Chihiro",
         blurb: "AM2's expanded Chihiro sequel to OutRun 2 adding 15 American-inspired courses, slipstreaming and Heart Attack mode.",
-        route: Route::Xemu { net_firmware: true },
+        route: Route::Xbased,
         main_file: "outrun2.xbe",
         editions: &[Edition::sha256(
             "0e177363ae40c8beedcde1f7a7a5ccd75c962f0bd495f44932a9d50683a170a7",
@@ -172,9 +172,7 @@ pub const GAMES: &[Game] = &[
         year: 2003,
         board: "Sega Chihiro",
         blurb: "Hitmaker's Chihiro arcade edition of Crazy Taxi 3 — Glitter Oasis, West Coast and Small Apple with group fares and Crazy Hop.",
-        route: Route::Xemu {
-            net_firmware: false,
-        },
+        route: Route::Xbased,
         main_file: "ctx_ac[r].xbe",
         editions: &[Edition::sha256(
             "fca9dddb942ddb190b2faf5fe58ebdb5a77a570bb235334cc22aee159ed9dc2f",

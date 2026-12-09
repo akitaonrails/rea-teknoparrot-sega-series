@@ -31,10 +31,10 @@ use sega_core::input::StickLayout;
 #[cfg(target_os = "linux")]
 use sega_core::launch::Board;
 use sega_core::launch::{
-    self, DIRECTX_REDIST, FLYCAST_EXE, FLYCAST_PROGRAM, Places, Plan, XEMU_EXE, XEMU_PROGRAM,
+    self, DIRECTX_REDIST, FLYCAST_EXE, FLYCAST_PROGRAM, Places, Plan, XBASED_EXE, XBASED_PROGRAM,
 };
+use sega_core::runtime;
 use sega_core::settings::Settings;
-use sega_core::{fatx, runtime};
 
 use crate::input::{self, Stick};
 use crate::paths;
@@ -111,8 +111,8 @@ pub fn check_components(game: &Game, p: &HubPaths) -> Result<()> {
         ],
         Route::Flycast { .. } if windows => vec![c.flycast.join(FLYCAST_EXE)],
         Route::Flycast { .. } => vec![c.flycast.join(FLYCAST_PROGRAM)],
-        Route::Xemu { .. } if windows => vec![c.xemu.join(XEMU_EXE)],
-        Route::Xemu { .. } => vec![c.xemu.join(XEMU_PROGRAM)],
+        Route::Xbased if windows => vec![c.xbased.join(XBASED_EXE)],
+        Route::Xbased => vec![c.xbased.join(XBASED_PROGRAM)],
     };
     let missing: Vec<String> = need
         .iter()
@@ -163,10 +163,9 @@ pub fn prepare(
     let saves_dir = sega_core::saves::dir(&paths.data, game.slug);
     sega_core::saves::sync_before(game, &rt, &saves_dir, Host::current())
         .context("syncing save files")?;
-    if matches!(game.route, Route::Xemu { .. }) {
-        let image = rt.join(format!("{}.bin", game.slug));
-        fatx::pack_dir(&entry.dir, &image)
-            .with_context(|| format!("packing {} into {}", entry.dir.display(), image.display()))?;
+    if matches!(game.route, Route::Xbased) {
+        // Reclaim any ~400-480 MiB FATX netboot image left by v0.8.x xemu runs.
+        let _ = fs::remove_file(rt.join(format!("{}.bin", game.slug)));
     }
     let mut bios = Vec::new();
     let places_list = launch::bios_places(bios_folder, &entry.dir);
@@ -194,17 +193,15 @@ pub fn prepare(
         ),
         _ => None,
     };
-    // lindbergh-loader, Flycast and xemu read the wheel themselves: tell
-    // them which one and how, from wheel.ini (windowsarcadeloader's games
-    // are fed by the input thread, which reads the same calibration)
+    // lindbergh-loader and Flycast read the wheel themselves: tell them which
+    // one and how, from wheel.ini (windowsarcadeloader and xbased games are
+    // fed by the input thread, which reads the same calibration)
     let emu = (display == Display::Screen
-        && matches!(
-            game.route,
-            Route::Lindbergh | Route::Flycast { .. } | Route::Xemu { .. }
-        ))
+        && matches!(game.route, Route::Lindbergh | Route::Flycast { .. }))
     .then(|| input::emu_wheel(paths))
     .flatten();
     let places = Places {
+        game_dir: entry.dir.clone(),
         log_port: log
             .as_ref()
             .map(|s| s.local_addr().map(|a| a.port()))
@@ -733,6 +730,7 @@ mod watch_tests {
     fn f355_plan() -> Plan {
         let g = by_slug("f355").unwrap();
         let places = Places {
+            game_dir: "/dump/f355".into(),
             runtime: "/d/runtimes/f355".into(),
             wal_root: "/d/wal".into(),
             wheel: None,
@@ -748,7 +746,7 @@ mod watch_tests {
             winetricks: "/c/w".into(),
             directx: "/c/dx".into(),
             flycast: "/c/fc".into(),
-            xemu: "/c/xemu".into(),
+            xbased: "/c/xbased".into(),
             launcher: "/pkg/sega-launcher".into(),
         };
         launch::plan(
@@ -930,6 +928,74 @@ mod watch_tests {
         );
         assert!(!text.contains("\n\n"), "no empty lines: {text}");
     }
+
+    #[test]
+    fn xbased_prepare_needs_no_bios_writes_ini_and_cleans_legacy_fatx_image() {
+        use rea_launcher::library::Found;
+        let t = tempfile::tempdir().unwrap();
+        let hub_paths = HubPaths {
+            data: t.path().join("data"),
+            components: t.path().join("components"),
+            dev_assets: None,
+        };
+        let g = by_slug("or2sp").unwrap();
+        let xbased_bin = if Host::current() == Host::Windows {
+            hub_paths.components.join("xbased").join(XBASED_EXE)
+        } else {
+            hub_paths.components.join("xbased").join(XBASED_PROGRAM)
+        };
+        assert!(check_components(g, &hub_paths).is_err());
+        fs::create_dir_all(xbased_bin.parent().unwrap()).unwrap();
+        fs::write(&xbased_bin, b"stub").unwrap();
+        assert!(check_components(g, &hub_paths).is_ok());
+
+        let dump = t.path().join("dump/or2sp");
+        fs::create_dir_all(&dump).unwrap();
+        fs::write(dump.join("outrun2.xbe"), b"xbe").unwrap();
+        let entry = Entry {
+            dir: dump.clone(),
+            file: dump.join("outrun2.xbe"),
+            found: Found::Known {
+                game: g,
+                edition: &g.editions[0],
+            },
+        };
+
+        // Pre-populate a legacy v0.8.x FATX image and a player save backup.
+        let rt = hub_paths.runtime("or2sp");
+        fs::create_dir_all(&rt).unwrap();
+        let legacy_fatx = rt.join("or2sp.bin");
+        fs::write(&legacy_fatx, b"old-fatx-image").unwrap();
+        let saves = sega_core::saves::dir(&hub_paths.data, "or2sp");
+        fs::create_dir_all(saves.join("chihiro")).unwrap();
+        fs::write(
+            saves.join("chihiro/SBJE OutRun2 Special Tours.nv"),
+            b"freeplay-nvram",
+        )
+        .unwrap();
+
+        let prepared = prepare(
+            &hub_paths,
+            None,
+            g,
+            &entry,
+            &Settings::default(),
+            Display::Headless,
+        )
+        .unwrap();
+        assert!(!legacy_fatx.exists(), "legacy FATX image reclaimed");
+        assert!(prepared.runtime.join("xbased/xbased.ini").is_file());
+        assert_eq!(
+            fs::read(
+                prepared
+                    .runtime
+                    .join("xbased/hdd/chihiro/SBJE OutRun2 Special Tours.nv")
+            )
+            .unwrap(),
+            b"freeplay-nvram"
+        );
+        assert_eq!(prepared.plan.input_pipe, Some(StickLayout::Chihiro));
+    }
 }
 
 // the Linux command line (gamescope, bubblewrap)
@@ -942,6 +1008,7 @@ mod tests {
     #[test]
     fn the_library_is_bound_read_only_around_the_game() {
         let places = Places {
+            game_dir: "/dump/src".into(),
             runtime: "/d/rt/src".into(),
             wal_root: "/d/wal".into(),
             wheel: None,
@@ -957,7 +1024,7 @@ mod tests {
             winetricks: "/c/w".into(),
             directx: "/c/dx".into(),
             flycast: "/c/fc".into(),
-            xemu: "/c/xemu".into(),
+            xbased: "/c/xbased".into(),
             launcher: "/pkg/sega-launcher".into(),
         };
         let g = game(GameId::RacingClassic);
@@ -1011,13 +1078,14 @@ mod tests {
             winetricks: "/c/winetricks".into(),
             directx: "/c/directx".into(),
             flycast: "/c/flycast".into(),
-            xemu: "/c/xemu".into(),
+            xbased: "/c/xbased".into(),
             launcher: "/pkg/sega-launcher".into(),
         };
         let libraries = ["/games".into(), "/more games".into()];
         let mut out = String::new();
         for g in sega_core::catalog::GAMES {
             let places = Places {
+                game_dir: PathBuf::from("/games").join(g.slug),
                 runtime: PathBuf::from("/d/runtimes").join(g.slug),
                 wal_root: "/d/wal".into(),
                 wheel: None,

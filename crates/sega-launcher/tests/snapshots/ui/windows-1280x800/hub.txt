@@ -57,9 +57,8 @@ Window
         Label value="AM2's expanded Chihiro sequel to OutRun 2 adding 15 American-inspired courses, slipstreaming and Heart Attack mode."
         Label value="Ready"
         Label value="Folder: \\games\\or2sp"
-        Label value="Needs your BIOS folder: add it in Settings."
-        Button label="Play" [62 524 251 580]
-        Button label="Settings" [269 524 458 580]
+        Button label="Play" [62 504 251 560]
+        Button label="Settings" [269 504 458 560]
         Label value="Your games · 7 of 7 found"
         RadioButton label="OutRun 2 SP SDX" description="2006, Sega Lindbergh, Not supported yet" toggled=False [62 609 218 696]
         RadioButton label="OutRun 2 SP Special Tours" description="2004, Sega Chihiro, Ready" toggled=True [229 609 384 696]
@@ -82,9 +81,8 @@ Window
         Label value="Hitmaker's Chihiro arcade edition of Crazy Taxi 3 — Glitter Oasis, West Coast and Small Apple with group fares and Crazy Hop."
         Label value="Ready"
         Label value="Folder: \\games\\cthr"
-        Label value="Needs your BIOS folder: add it in Settings."
-        Button label="Play" [62 524 251 580]
-        Button label="Settings" [269 524 458 580]
+        Button label="Play" [62 504 251 560]
+        Button label="Settings" [269 504 458 560]
         Label value="Your games · 7 of 7 found"
         RadioButton label="OutRun 2 SP SDX" description="2006, Sega Lindbergh, Not supported yet" toggled=False [62 609 218 696]
         RadioButton label="OutRun 2 SP Special Tours" description="2004, Sega Chihiro, Ready" toggled=False [229 609 384 696]

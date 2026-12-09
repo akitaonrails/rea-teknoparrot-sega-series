@@ -11,13 +11,14 @@ from the launcher's own private copy.
 
 This project contains no game files: you need your own dumps.
 
-> **Work in progress.** OutRun 2 SP SDX, SEGA Rally 3, SEGA Racing Classic and
-> Daytona Championship USA play full races through the launcher on Linux.
-> OutRun 2 SP Special Tours and Crazy Taxi High Roller boot and render in the
-> bundled xemu Chihiro fork (Linux and Windows), and F355 Challenge 2 runs in
-> Flycast up to 4K (4:3). Wheels, real Windows and the Steam Deck are not
-> tested on hardware yet ([docs/RUNTIME_NOTES.md](docs/RUNTIME_NOTES.md)).
-> Reports are welcome at
+> **Work in progress.** OutRun 2 SP SDX, OutRun 2 SP Special Tours, Crazy Taxi
+> High Roller, SEGA Rally 3, SEGA Racing Classic and Daytona Championship USA
+> play through the launcher on Linux, and F355 Challenge 2 runs in Flycast up
+> to 4K (4:3). OutRun 2 SP Special Tours and Crazy Taxi High Roller run in the
+> bundled xbased (Linux and Windows) directly from your dump folders without
+> Chihiro BIOS files. Wheels, real Windows and the Steam Deck are not tested on
+> hardware yet ([docs/RUNTIME_NOTES.md](docs/RUNTIME_NOTES.md)). Reports are
+> welcome at
 > <https://github.com/akitaonrails/rea-teknoparrot-sega-series/issues>.
 
 <!-- Showcase video: the owner records it and hosts it outside the
@@ -27,7 +28,7 @@ repository, with its poster image. -->
 
 | Problem | What the launcher does |
 | --- | --- |
-| Each cabinet needs its own loader, Wine setup and tweaks. | One window finds every game in your folders and starts each with the right loader: lindbergh-loader for OutRun 2 SP SDX, windowsarcadeloader for SEGA Rally 3, SEGA Racing Classic and Daytona Championship USA. |
+| Each cabinet needs its own loader, Wine setup and tweaks. | One window finds every game in your folders and starts each with the right loader: lindbergh-loader for OutRun 2 SP SDX, xbased for OutRun 2 SP Special Tours and Crazy Taxi High Roller, Flycast for F355 Challenge 2, and windowsarcadeloader for SEGA Rally 3, SEGA Racing Classic and Daytona Championship USA. |
 | TeknoParrot doesn't run on Linux, and its loader refuses Wine. | Open loaders made for Linux run the games natively or under a bundled Wine (GE-Proton); Daytona Championship USA gets a windowsarcadeloader profile written for this launcher. |
 | SEGA Racing Classic's sound crashes under plain Wine. | The prefix gets native XAudio2 the first time, from Microsoft's runtime inside the package (no download). |
 | OutRun 2 SP SDX stops at its cabinet check on a PC. | The launcher turns on lindbergh-loader's cabinet-check skip. |
@@ -50,10 +51,9 @@ repository, with its poster image. -->
 - Linux on x86-64 with a Vulkan driver, gamescope and bubblewrap (most
   gaming setups have them). The release package brings Wine, the loaders
   and everything else.
-- Your BIOS folder, for three of the games (EmuDeck's `bios` folder works):
-  F355 Challenge 2 needs MAME's `f355bios.zip`; the two Chihiro games need
-  MAME's `chihiro` files (media board ROM and the three base-board
-  EEPROMs).
+- Your BIOS folder, for F355 Challenge 2 only (EmuDeck's `bios` folder
+  works): F355 Challenge 2 needs MAME's `f355bios.zip`. The two Chihiro
+  games need no BIOS files.
 - A wheel or a gamepad. The keyboard works for menus only.
 
 The launcher runs the dumps as the arcade community distributes them. Their
@@ -75,8 +75,7 @@ windowsarcadeloader games without Wine. It is not tested on Windows yet.
 The first window asks for the folder that holds your game folders. Type its
 path and press **Add folder**; add more folders if your games are spread out.
 The launcher looks inside, lists what it found, and opens the hub. For
-F355 Challenge 2 and the Chihiro games, add your BIOS folder under
-**Settings → Folders and BIOS**.
+F355 Challenge 2, add your BIOS folder under **Settings → Folders and BIOS**.
 
 ## The settings window
 
@@ -159,16 +158,13 @@ name.
   as stiff. A wheel feels a little heavier than before: that is the
   damper.
 - **The pedals do nothing or stop short**: calibrate them in the Controls
-  tab; the calibration (`wheel.ini`) is what lindbergh-loader, Flycast
-  and xemu are given too.
+  tab; the calibration (`wheel.ini`) feeds the windowsarcadeloader and
+  Chihiro games directly and is written out for lindbergh-loader and Flycast.
 - Anything else: [open a bug report](https://github.com/akitaonrails/rea-teknoparrot-sega-series/issues/new?template=bug-report.yml)
   with the game's `session.log`.
 
 ## Known limitations
 
-- OutRun 2 SP Special Tours and Crazy Taxi High Roller can't start yet.
-  Cxbx-Reloaded boots SEGABOOT and then OutRun 2 SP under Wine with MAME's
-  Chihiro files, but the screen stays black.
 - Daytona Championship USA: the view and gear buttons are mapped from the
   game's own table but not yet seen working in a race (races so far used the
   automatic transmission). Coins are needed (free play off).
@@ -196,20 +192,23 @@ the checks and the layout.
 
 ```sh
 cargo test --workspace
-scripts/build-components.sh dist/components    # lindbergh-loader, windowsarcadeloader, GE-Proton, winetricks, DirectX redist
+scripts/build-components.sh dist/components    # lindbergh-loader, windowsarcadeloader, xbased, Flycast, GE-Proton, winetricks, DirectX redist
 SEGA_COMPONENTS=dist/components cargo run -p sega-launcher
 ```
 
 ## How it works
 
 Each game runs from a private runtime folder: links to the dump, real
-copies of what the game writes. SEGA Rally 3 and SEGA Racing Classic run in
-windowsarcadeloader under GE-Proton's Wine (Daytona through a profile of
-our own that plays the Sega Shell and its force feedback helper), with the launcher feeding the
-cabinet's controls through its input pipe and playing the force feedback
-it sends back. OutRun 2 SP SDX runs natively in lindbergh-loader, which
-reads the controls itself. Every game runs in gamescope (scaling) inside
-bubblewrap (the dumps read-only).
+copies of what the game writes. OutRun 2 SP Special Tours and Crazy Taxi
+High Roller run in xbased directly from their read-only dump folders (no
+BIOS files and no FATX image repacking), while SEGA Rally 3 and SEGA Racing
+Classic run in windowsarcadeloader under GE-Proton's Wine (Daytona through a
+profile of our own that plays the Sega Shell and its force feedback helper).
+For all five of those games, the launcher feeds the cabinet's controls
+through its input pipe and plays the force feedback it sends back. OutRun 2
+SP SDX runs natively in lindbergh-loader, which reads the controls itself,
+and F355 Challenge 2 runs its two linked NAOMI boards in Flycast. Every game
+runs in gamescope (scaling) inside bubblewrap (the dumps read-only).
 
 ## Built on rea-launcher-sdk
 
@@ -242,7 +241,8 @@ are this launcher's own.
 
 - [lindbergh-loader](https://github.com/lindbergh-loader/lindbergh-loader) (the Lindbergh Development Team): runs OutRun 2 SP SDX.
 - [windowsarcadeloader](https://github.com/aderumier/windowsarcadeloader) (Alexandre Derumier): runs SEGA Rally 3, SEGA Racing Classic and, with our profile, Daytona Championship USA.
-- [Cxbx-Reloaded](https://github.com/Cxbx-Reloaded/Cxbx-Reloaded): the Chihiro route being brought up.
+- [xbased](https://github.com/crazyriddler/xbased) (crazyriddler): runs OutRun 2 SP Special Tours and Crazy Taxi High Roller.
+- [Flycast](https://github.com/flyinghead/flycast) (flyinghead): runs F355 Challenge 2.
 - [GE-Proton](https://github.com/GloriousEggroll/proton-ge-custom) (GloriousEggroll) and [Wine](https://www.winehq.org/): the Windows games on Linux.
 - [winetricks](https://github.com/Winetricks/winetricks): native XAudio2 in the prefix.
 - [SDL](https://www.libsdl.org/): wheels, pads and force feedback.

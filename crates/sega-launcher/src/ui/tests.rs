@@ -224,13 +224,15 @@ fn a_game_missing_from_the_library_cannot_be_played() {
 }
 
 #[test]
-fn a_chihiro_or_naomi_game_without_the_bios_says_so_on_its_page() {
+fn a_naomi_game_without_the_bios_says_so_while_chihiro_needs_none() {
     let t = tempfile::tempdir().unwrap();
     let mut h = hub(t.path(), SIZE_720, true);
     select(&mut h, "f355");
     assert!(says(&h, "Needs your BIOS folder"));
-    select(&mut h, "sr3");
-    assert!(!says(&h, "Needs your BIOS folder"));
+    for slug in ["or2sp", "cthr", "sr3"] {
+        select(&mut h, slug);
+        assert!(!says(&h, "Needs your BIOS folder"), "{slug}");
+    }
     let t = tempfile::tempdir().unwrap();
     let mut h = window(t.path(), Some("library = /games\nbios = /bios\n"), SIZE_720);
     h.state_mut().set_library(library(true));
