@@ -179,6 +179,16 @@ xbased-win)
     continue
   fi
   prepare_xbased
+  # Debian bookworm's Clang 14 does not auto-detect MinGW GCC directories with
+  # -posix/-win32 suffixes (e.g. /usr/lib/gcc/x86_64-w64-mingw32/12-posix), so
+  # pass the GCC runtime library and C++ header directories explicitly.
+  mingw_gxx=$(command -v x86_64-w64-mingw32-g++-posix || command -v x86_64-w64-mingw32-g++)
+  mingw_gcc_dir=$(dirname "$("$mingw_gxx" -print-libgcc-file-name)")
+  mingw_ld_flags="-fuse-ld=lld -L$mingw_gcc_dir"
+  mingw_cxx_inc=""
+  if [ -d "$mingw_gcc_dir/include/c++" ]; then
+    mingw_cxx_inc="-isystem $mingw_gcc_dir/include/c++ -isystem $mingw_gcc_dir/include/c++/x86_64-w64-mingw32 -isystem $mingw_gcc_dir/include/c++/backward"
+  fi
   sysroot="$work/xbased-win-sysroot"
   if [ ! -f "$sysroot/lib/libz.a" ] || [ ! -f "$sysroot/.stamp-$ZLIB_COMMIT" ]; then
     checkout "$ZLIB_REPO" "$ZLIB_COMMIT" "$work/zlib"
@@ -190,6 +200,8 @@ xbased-win)
       -DCMAKE_C_COMPILER=clang \
       -DCMAKE_C_COMPILER_TARGET=x86_64-w64-mingw32 \
       -DCMAKE_RC_COMPILER=x86_64-w64-mingw32-windres \
+      -DCMAKE_EXE_LINKER_FLAGS="$mingw_ld_flags" \
+      -DCMAKE_SHARED_LINKER_FLAGS="$mingw_ld_flags" \
       -DZLIB_BUILD_EXAMPLES=OFF
     cmake --build "$work/zlib-build-win" --target zlibstatic --parallel
     mkdir -p "$sysroot/include" "$sysroot/lib"
@@ -210,8 +222,9 @@ xbased-win)
     -DCMAKE_CXX_COMPILER_TARGET=x86_64-w64-mingw32 \
     -DCMAKE_RC_COMPILER=x86_64-w64-mingw32-windres \
     -DCMAKE_C_FLAGS="-I$sysroot/include -DXBASED_NO_NETWORK=1" \
-    -DCMAKE_CXX_FLAGS="-I$sysroot/include -DXBASED_NO_NETWORK=1" \
-    -DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld -L$sysroot/lib" \
+    -DCMAKE_CXX_FLAGS="$mingw_cxx_inc -I$sysroot/include -DXBASED_NO_NETWORK=1" \
+    -DCMAKE_EXE_LINKER_FLAGS="$mingw_ld_flags -L$sysroot/lib" \
+    -DCMAKE_SHARED_LINKER_FLAGS="$mingw_ld_flags -L$sysroot/lib" \
     -DZLIB_LIBRARY="$sysroot/lib/libz.a" \
     -DZLIB_INCLUDE_DIR="$sysroot/include"
   cmake --build "$work/xbased-build-win" --parallel

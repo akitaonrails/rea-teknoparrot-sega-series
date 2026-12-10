@@ -572,6 +572,45 @@ index b0f9052..4cda8e4 100644
    "${CMAKE_CURRENT_SOURCE_DIR}/app/win_mods.c"
    "${CMAKE_CURRENT_SOURCE_DIR}/app/mod_fit.c"
    "${CMAKE_CURRENT_SOURCE_DIR}/app/mod_jmp.c"
+diff --git a/native/compat/win/win.c b/native/compat/win/win.c
+index 3a26740..221a68d 100644
+--- a/native/compat/win/win.c
++++ b/native/compat/win/win.c
+@@ -23,6 +23,10 @@
+ #include <sys/statvfs.h>
+ #include "nc_win_net.h"
+ 
++#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
++#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
++#endif
++
+ /* ---------------------------------------------------------------- clock */
+ 
+ static bool g_tsc_ok;
+@@ -104,7 +108,13 @@ int nc_clock_gettime(clockid_t clk, struct timespec *ts)
+         return 0;
+     }
+     if (clk != CLOCK_MONOTONIC) {
+-        return clock_gettime64(clk, (struct _timespec64 *)ts);
++        FILETIME ft;
++        GetSystemTimePreciseAsFileTime(&ft);
++        uint64_t ticks = ((uint64_t)ft.dwHighDateTime << 32) | ft.dwLowDateTime;
++        uint64_t epoch_100ns = ticks - 116444736000000000ull;
++        ts->tv_sec = (time_t)(epoch_100ns / 10000000ull);
++        ts->tv_nsec = (long)((epoch_100ns % 10000000ull) * 100ull);
++        return 0;
+     }
+     if (g_tsc_ok) {
+         ns = g_ns_base + (uint64_t)(((unsigned __int128)(rdtsc_now() - g_tsc_base) * g_tsc_mult) >> 32);
+@@ -151,7 +161,7 @@ static void no_power_throttling(void)
+  * through the scheduler's, no power throttling, and Winsock is up. */
+ __attribute__((constructor)) static void nc_win_init(void)
+ {
+-    _set_fmode(_O_BINARY);
++    _fmode = _O_BINARY;
+ #ifndef XBASED_UWP
+     timeBeginPeriod(1);     /* (the Xbox has no winmm) */
+ #endif
 diff --git a/native/core/fold_image.c b/native/core/fold_image.c
 index d66b971..aa1ae0b 100644
 --- a/native/core/fold_image.c
