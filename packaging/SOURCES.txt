@@ -60,7 +60,13 @@ xbased 1.3.1 (GPL-3.0-or-later): components/xbased
   nv2a_vsh_cpu, libchdr, GDOX, libusb, librashader 0.12.0, and zlib 1.3.1 on
   Windows) are listed at exact commits in xbased's tools/fetch_deps.sh and
   scripts/build-components.sh; their licence notices are in
-  licenses/xbased-libraries/ and licenses/xbased-LICENSE.txt.
+  licenses/xbased-libraries/ (xbased-LICENSE-index.txt says which file is
+  under which licence) and licenses/xbased-LICENSE.txt. On Windows,
+  librashader.dll is librashader's official release DLL
+  (librashader-x86_64-windows-v0.12.0-optimized.zip), unmodified; on Linux,
+  librashader.so is built from its tag librashader-v0.12.0. For a copy of
+  any of these sources, open an issue at
+  https://github.com/akitaonrails/rea-teknoparrot-sega-series/issues
 
 Microsoft DirectX June 2010 redistributable, Linux package only:
   components/directx (Microsoft's licence, redistributable)

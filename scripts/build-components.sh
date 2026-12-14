@@ -146,7 +146,7 @@ flycast-win)
   cp "$l" "$out/flycast-win/LICENSE"
   ;;
 xbased)
-  stamp="$XBASED_COMMIT $(cat "$here"/patches/xbased/*.patch | sha256sum | cut -c1-16)"
+  stamp="$XBASED_COMMIT notices $(cat "$here"/patches/xbased/*.patch | sha256sum | cut -c1-16)"
   if [ -f "$out/xbased/.stamp" ] && [ "$(cat "$out/xbased/.stamp")" = "$stamp" ]; then
     echo "xbased: up to date ($stamp)"
     continue
@@ -170,10 +170,12 @@ xbased)
         "$work/xbased-build-linux/cheats" "$work/xbased-build-linux/fonts" "$out/xbased/"
   cp "$work/xbased/COPYING" "$out/xbased/COPYING"
   cp -r "$work/xbased/licenses" "$out/xbased/licenses"
+  # which of its files are under which licence (shaders, APU, FSR...)
+  cp "$work/xbased/LICENSE" "$out/xbased/licenses/xbased-LICENSE-index.txt"
   echo "$stamp" > "$out/xbased/.stamp"
   ;;
 xbased-win)
-  stamp="$XBASED_COMMIT $ZLIB_COMMIT $(cat "$here"/patches/xbased/*.patch | sha256sum | cut -c1-16)"
+  stamp="$XBASED_COMMIT $ZLIB_COMMIT notices $(cat "$here"/patches/xbased/*.patch | sha256sum | cut -c1-16)"
   if [ -f "$out/xbased-win/.stamp" ] && [ "$(cat "$out/xbased-win/.stamp")" = "$stamp" ]; then
     echo "xbased-win: up to date ($stamp)"
     continue
@@ -238,6 +240,8 @@ xbased-win)
         "$work/xbased-build-win/cheats" "$work/xbased-build-win/fonts" "$out/xbased-win/"
   cp "$work/xbased/COPYING" "$out/xbased-win/COPYING"
   cp -r "$work/xbased/licenses" "$out/xbased-win/licenses"
+  # which of its files are under which licence (shaders, APU, FSR...)
+  cp "$work/xbased/LICENSE" "$out/xbased-win/licenses/xbased-LICENSE-index.txt"
   echo "$stamp" > "$out/xbased-win/.stamp"
   ;;
 assets)
