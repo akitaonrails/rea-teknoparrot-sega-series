@@ -68,7 +68,9 @@ doesn't remove or patch any protection, and can't help you get the games.
 3. Run `sega-launcher` from that folder.
 
 A Windows package (`…-windows-x86_64.zip`) is built too; it runs the
-windowsarcadeloader games without Wine. It is not tested on Windows yet.
+windowsarcadeloader games, the two Chihiro games (xbased, which needs a
+Vulkan driver) and F355 Challenge 2 without Wine. It is not tested on
+Windows yet.
 
 ## First run
 
@@ -129,7 +131,8 @@ name.
 
 - Settings, runtimes and logs: `~/.local/share/rea-sega/` (`launcher.cfg`,
   `settings/<game>.cfg`, `runtimes/<game>/` with each game's saves, rankings
-  and `session.log`, `wal/` with the Wine prefix).
+  and `session.log`, `saves/<game>/` with a copy of the Chihiro games'
+  settings and records, `wal/` with the Wine prefix).
 - On Windows: `%LOCALAPPDATA%\rea-sega\`.
 
 ## Troubleshooting
@@ -175,6 +178,10 @@ name.
   A wheel is given to Flycast as an arcade mapping made from your
   calibration; it has not been tried with a real wheel yet.
 - OutRun 2 SP SDX runs only in the Linux version (it's a Linux game).
+- OutRun 2 SP Special Tours and Crazy Taxi High Roller: the Windows build of
+  xbased is made but has not been run yet, on Windows or under Wine. Records
+  and settings saved by the xemu builds (0.8.x) don't carry over to xbased;
+  the old files stay where they were.
 - No wheel has been tried on hardware yet.
 
 ## Uninstall
