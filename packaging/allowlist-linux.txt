@@ -9,8 +9,13 @@ SDL2-copyright.txt optional
 licenses/*
 components/art/*.jpg
 components/wal/arcade-launcher x
-components/wal/payloads/*
-components/wal/systemprofiles/*
+components/wal/payloads/wal-loader.exe
+components/wal/payloads/wal_europar.dll
+components/wal/payloads/wal_ringedge.dll
+components/wal/payloads/wal_segashell.dll
+components/wal/systemprofiles/europar/*
+components/wal/systemprofiles/ringedge/*
+components/wal/systemprofiles/segashell/*
 components/runner/*
 components/winetricks x
 components/bin/cabextract x

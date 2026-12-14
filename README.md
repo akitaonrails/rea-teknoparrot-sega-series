@@ -163,6 +163,20 @@ name.
 - **The pedals do nothing or stop short**: calibrate them in the Controls
   tab; the calibration (`wheel.ini`) feeds the windowsarcadeloader and
   Chihiro games directly and is written out for lindbergh-loader and Flycast.
+- **Microsoft Defender or another scanner flags the Windows `.zip`**: the
+  package is built on GitHub's own runners from the pinned sources in
+  `.github/workflows/build.yml`, and it isn't code-signed. Its loader
+  (`wal-loader.exe`) starts a game paused to load the cabinet's payload
+  DLL into it, which is how these arcade games run on a PC and also what
+  machine-learning heuristics look for in unsigned downloads (0.8.2 was
+  flagged as `Trojan:Win32/Suschil!rfn`,
+  [#12](https://github.com/akitaonrails/rea-teknoparrot-sega-series/issues/12)).
+  Since 0.9.0 the package carries only the payloads its three Windows-built
+  games use. Before you add an exclusion or report the false positive to
+  Microsoft, check that your download is the published one: compare
+  `Get-FileHash SegaRacingLauncher-*-windows-x86_64.zip -Algorithm SHA256`
+  (PowerShell) with the SHA-256 on the release page, or run
+  `gh attestation verify SegaRacingLauncher-*-windows-x86_64.zip --repo akitaonrails/rea-teknoparrot-sega-series`.
 - Anything else: [open a bug report](https://github.com/akitaonrails/rea-teknoparrot-sega-series/issues/new?template=bug-report.yml)
   with the game's `session.log`.
 

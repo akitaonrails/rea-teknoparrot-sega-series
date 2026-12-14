@@ -40,6 +40,19 @@ All notable changes to this launcher. The format follows
 
 ### Fixed
 
+- The Windows package no longer carries windowsarcadeloader's payloads and
+  profiles for other arcade systems. Microsoft Defender deleted the 0.8.2
+  zip as `Trojan:Win32/Suschil!rfn`
+  ([#12](https://github.com/akitaonrails/rea-teknoparrot-sega-series/issues/12)),
+  the false positive the Initial D hub hit. Its `components/wal/payloads`
+  held 32 freshly built, unsigned payload DLLs and loaders, most of them for
+  systems this hub doesn't run. The
+  package now builds and ships only `wal_europar.dll` (SEGA Rally 3),
+  `wal_ringedge.dll` (SEGA Racing Classic), `wal_segashell.dll` (Daytona
+  Championship USA), the 32-bit `wal-loader.exe` and those three systems'
+  profiles, all linked with LLD. The README says how to check a download's
+  SHA-256 and build attestation. Whether Defender's cloud verdict changes
+  can't be tested before the release is published.
 - SEGA Racing Classic no longer reads the PC's keyboard, mouse and pads on
   its own. The launcher drives it only through the cabinet's emulated I/O
   board, but the game's DirectInput stayed live, so keys and Steam Input's

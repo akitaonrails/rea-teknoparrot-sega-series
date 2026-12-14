@@ -104,7 +104,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends build-essential pkg-config cmake ninja-build \
             clang python3 zlib1g-dev git curl ca-certificates xz-utils zip unzip lld libsdl2-dev \
-            gcc-mingw-w64 g++-mingw-w64-x86-64 mono-mcs mono-devel \
+            gcc-mingw-w64 g++-mingw-w64-x86-64 \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev \
             libxtst-dev libxkbcommon-dev libdrm-dev libgbm-dev libgl-dev libegl-dev libgles-dev \
             libdbus-1-dev libibus-1.0-dev libudev-dev libwayland-dev wayland-protocols libdecor-0-dev \

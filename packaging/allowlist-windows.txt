@@ -5,8 +5,13 @@ README.txt
 licenses/*
 components/art/*.jpg
 components/wal/arcade-launcher.exe
-components/wal/payloads/*
-components/wal/systemprofiles/*
+components/wal/payloads/wal-loader.exe
+components/wal/payloads/wal_europar.dll
+components/wal/payloads/wal_ringedge.dll
+components/wal/payloads/wal_segashell.dll
+components/wal/systemprofiles/europar/*
+components/wal/systemprofiles/ringedge/*
+components/wal/systemprofiles/segashell/*
 components/flycast/flycast.exe
 components/xbased/xbased.exe
 components/xbased/librashader.dll
