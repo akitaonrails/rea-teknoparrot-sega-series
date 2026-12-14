@@ -226,10 +226,15 @@ pub fn lindbergh_controls(wheel: Option<&EmuWheel>) -> String {
     )
 }
 
+/// windowsarcadeloader's switch for its fake DirectInput without devices
+/// (`payload-common`'s `dinput.rs`).
+pub const DINPUT_DISABLE: &str = "WAL_DINPUT_DISABLE";
+
 /// The profile layer the launcher gives windowsarcadeloader for one game:
 /// the runner, a prefix with native XACT (the RingEdge games' sound thread
 /// crashes on Wine's own), no ReShade or gamescope of its own (the launcher
-/// wraps the game), and the render size. The force feedback leaves the
+/// wraps the game), the render size, and for RingEdge the fake DirectInput
+/// ([`DINPUT_DISABLE`]). The force feedback leaves the
 /// payload at the game's own strength (`_FFB` 100): the input thread scales
 /// its `out` lines by the player's strength once (`input::tuning`), and a
 /// second scaling here made 50 % a quarter (rea-teknoparrot-sega-series#6).
@@ -239,7 +244,17 @@ pub fn wal_layer(game: &Game, size: Size, port: u16) -> String {
     match game.route {
         Route::Wal {
             system: "ringedge", ..
-        } => env.push(("WAL_RINGEDGE_GL_SCALE", format!("{}x{}", size.w, size.h))),
+        } => {
+            env.push(("WAL_RINGEDGE_GL_SCALE", format!("{}x{}", size.w, size.h)));
+            // SEGA Racing Classic reads its cabinet through the payload's JVS
+            // board only. windowsarcadeloader's fake DirectInput (no devices)
+            // keeps d1a.exe's own DirectInput8Create from also reading the PC's
+            // keyboard, mouse and pads, such as the layout Steam Input sends
+            // while the window has focus (rea-teknoparrot-initial-d-series#32).
+            // SEGA Rally 3's profile sets it itself; Daytona's I/O board *is* a
+            // DirectInput device (WAL_DINPUT_WHEEL), so it keeps its DirectInput.
+            env.push((DINPUT_DISABLE, "1".into()));
+        }
         Route::Wal {
             system: "europar", ..
         } => {
@@ -787,6 +802,21 @@ mod tests {
         assert_eq!(p.input_pipe, Some(StickLayout::HPattern4));
         assert!(p.game.args.contains(&"--input-pipe".to_string()));
         assert_eq!(file(&p, "sega-racing-classic.windowsloader"), "d1a.exe\n");
+    }
+
+    #[test]
+    fn racing_classic_gets_the_fake_directinput_and_the_others_keep_theirs() {
+        for host in [Host::Linux, Host::Windows] {
+            let p = plan_for(GameId::RacingClassic, &Settings::default(), false, host);
+            let layer = file(&p, "layer-src.yaml");
+            assert!(layer.contains("\n  WAL_DINPUT_DISABLE: \"1\"\n"), "{layer}");
+        }
+        // SEGA Rally 3's own profile sets it; Daytona's I/O board is a DirectInput device
+        for (id, slug) in [(GameId::SegaRally3, "sr3"), (GameId::Daytona, "dcusa")] {
+            let p = plan_for(id, &Settings::default(), false, Host::Linux);
+            let layer = file(&p, &format!("layer-{slug}.yaml"));
+            assert!(!layer.contains(DINPUT_DISABLE), "{id:?}: {layer}");
+        }
     }
 
     #[test]

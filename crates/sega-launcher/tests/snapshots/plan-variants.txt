@@ -140,6 +140,7 @@ gamescope:
 port: 38000
 env:
   WAL_RINGEDGE_GL_SCALE: "1280x720"
+  WAL_DINPUT_DISABLE: "1"
 
 == Linux dcusa default settings, headless
 size 1920x1080
@@ -433,6 +434,7 @@ gamescope:
 port: 38000
 env:
   WAL_RINGEDGE_GL_SCALE: "1280x720"
+  WAL_DINPUT_DISABLE: "1"
 
 == Windows dcusa default settings, headless
 size 1920x1080

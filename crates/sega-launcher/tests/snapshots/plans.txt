@@ -408,6 +408,7 @@ gamescope:
 port: 38000
 env:
   WAL_RINGEDGE_GL_SCALE: "1280x720"
+  WAL_DINPUT_DISABLE: "1"
 
 == Linux src recommended
 size 2560x1440
@@ -434,6 +435,7 @@ gamescope:
 port: 38000
 env:
   WAL_RINGEDGE_GL_SCALE: "2560x1440"
+  WAL_DINPUT_DISABLE: "1"
 
 == Linux src steam_deck
 size 1280x720
@@ -460,6 +462,7 @@ gamescope:
 port: 38000
 env:
   WAL_RINGEDGE_GL_SCALE: "1280x720"
+  WAL_DINPUT_DISABLE: "1"
 
 == Linux dcusa original
 size 1920x1080
@@ -1005,6 +1008,7 @@ gamescope:
 port: 38000
 env:
   WAL_RINGEDGE_GL_SCALE: "1280x720"
+  WAL_DINPUT_DISABLE: "1"
 
 == Windows src recommended
 size 2560x1440
@@ -1028,6 +1032,7 @@ gamescope:
 port: 38000
 env:
   WAL_RINGEDGE_GL_SCALE: "2560x1440"
+  WAL_DINPUT_DISABLE: "1"
 
 == Windows src steam_deck
 size 1280x720
@@ -1051,6 +1056,7 @@ gamescope:
 port: 38000
 env:
   WAL_RINGEDGE_GL_SCALE: "1280x720"
+  WAL_DINPUT_DISABLE: "1"
 
 == Windows dcusa original
 size 1920x1080

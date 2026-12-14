@@ -40,6 +40,16 @@ All notable changes to this launcher. The format follows
 
 ### Fixed
 
+- SEGA Racing Classic no longer reads the PC's keyboard, mouse and pads on
+  its own. The launcher drives it only through the cabinet's emulated I/O
+  board, but the game's DirectInput stayed live, so keys and Steam Input's
+  desktop layout (sent while the window has focus) reached the game too,
+  the cause of
+  [rea-teknoparrot-initial-d-series#32](https://github.com/akitaonrails/rea-teknoparrot-initial-d-series/issues/32)
+  in the Initial D hub. The game now gets windowsarcadeloader's DirectInput
+  with no devices (`WAL_DINPUT_DISABLE=1`). SEGA Rally 3's profile already
+  did this; Daytona Championship USA keeps its DirectInput, because its
+  cabinet board is a DirectInput device.
 - A pad that drives now rumbles with the game's vibration, at the force
   feedback strength; before, the vibration went to the wheel's haptic path,
   which a pad doesn't have, and was lost. Wheels keep their force feedback
