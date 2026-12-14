@@ -168,6 +168,28 @@ Replaced `Tovarichtch/xemu` with `crazyriddler/xbased` (`726d76e`, `v1.3.1`, GPL
 
 `d1a.exe` (sha256 `0926a488…`) imports `DINPUT8!DirectInput8Create`; the launcher drives it only through the payload's JVS board on `mxjvs,COM4`. Bounded headless run through the launcher (`--play src --headless --no-input --seconds 150`, fresh `SEGA_DATA` and prefix, private PipeWire null sink): the payload log (`wal-ringedge.log`) shows `iat: hooked dinput8.dll!DirectInput8Create`, `dinput: disabled (fake DirectInput without devices)`, then `dinput: game got the fake DirectInput` as the game created its Direct3D device, and the JVS board answering on COM4 (`E0 01 0D 20 02 02 22 08 21 02 32 03 …` → `E0 00 1F 01 01 …`) from the first frames on. The game reached its attract demo ("TRY FOUR VIEWS WITH THE V.R. BUTTON", `INSERT COIN(S)`, `CREDIT(S) 0`, captured at 140 s), with no JVS error; exit 0, 0 leftover processes, the dump's file list, sizes and times unchanged.
 
+## Only this hub's windowsarcadeloader payloads (#12, 2026-12-14)
+
+The package now carries `wal_europar.dll`, `wal_ringedge.dll`,
+`wal_segashell.dll`, the 32-bit `wal-loader.exe` and the `europar`,
+`ringedge` and `segashell` profile trees, instead of all 32 payload files
+and 18 systems. The Windows zip lists 10 PE files: `sega-launcher.exe`,
+`SDL2.dll`, `arcade-launcher.exe`, those four, `flycast.exe`, `xbased.exe`
+and `librashader.dll`. Its allowlist names each payload file.
+
+- Linux route, headless, 120 s each with the pruned components: SEGA Racing
+  Classic reached its attract mode (credits 0), SEGA Rally 3 its Top 30
+  attract (FREE PLAY), and Daytona its attract race ("insert credits"). Each
+  payload logged "payload loaded". Every run exited 0, left nothing
+  running, and left the dump unchanged.
+- Windows host (`arcade-launcher.exe run … --dry-run` under Wine, with the
+  package's own `components/wal`): all three resolved their system profile
+  and passed the host's "payload missing" check. SRC and Daytona start
+  through `wal-loader.exe`. SEGA Rally 3 starts `Rally.exe` directly, which
+  imports the payload as `xinput1_3.dll`.
+- Defender's verdict on the new zip can't be tested here: it comes from
+  Microsoft's cloud after the release is published.
+
 ## Not verified yet
 
 - Visible desktop check of `DISABLE_GAMESCOPE_WSI=1` on SEGA Rally 3, SEGA Racing Classic and Daytona Championship USA on the owner's NVIDIA + Hyprland display.
