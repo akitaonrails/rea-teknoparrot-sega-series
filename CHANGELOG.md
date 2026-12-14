@@ -48,8 +48,9 @@ All notable changes to this launcher. The format follows
   [rea-teknoparrot-initial-d-series#32](https://github.com/akitaonrails/rea-teknoparrot-initial-d-series/issues/32)
   in the Initial D hub. The game now gets windowsarcadeloader's DirectInput
   with no devices (`WAL_DINPUT_DISABLE=1`). SEGA Rally 3's profile already
-  did this; Daytona Championship USA keeps its DirectInput, because its
-  cabinet board is a DirectInput device.
+  did this. Daytona Championship USA was already covered: its DirectInput
+  is windowsarcadeloader's, holding only the emulated cabinet board, and
+  its Sega Shell payload drops the PC's keyboard, mouse and XInput pads.
 - A pad that drives now rumbles with the game's vibration, at the force
   feedback strength; before, the vibration went to the wheel's haptic path,
   which a pad doesn't have, and was lost. Wheels keep their force feedback
