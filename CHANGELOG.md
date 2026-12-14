@@ -8,7 +8,7 @@ All notable changes to this launcher. The format follows
 
 ### Changed
 
-- Updated `rea-launcher-sdk` to `v0.15.0`.
+- Updated `rea-launcher-sdk` to `v0.15.1`.
 - The weekly upstream watch skips GE-Proton releases whose author marked
   them "bugged" (GE-Proton 11-18), as the other hubs do, and a librashader
   release that uploads no files is a warning instead of an issue
