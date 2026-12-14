@@ -8,6 +8,11 @@ All notable changes to this launcher. The format follows
 
 ### Changed
 
+- Updated `rea-launcher-sdk` to `v0.15.0`.
+- The weekly upstream watch skips GE-Proton releases whose author marked
+  them "bugged" (GE-Proton 11-18), as the other hubs do, and a librashader
+  release that uploads no files is a warning instead of an issue
+  ([#11](https://github.com/akitaonrails/rea-teknoparrot-sega-series/issues/11)).
 - Replaced `Tovarichtch/xemu` with `xbased` 1.3.1 (`crazyriddler/xbased`,
   GPL-3.0-or-later, built from pinned source with `patches/xbased/0001`) for
   OutRun 2 SP Special Tours and Crazy Taxi High Roller on Linux and Windows:
@@ -30,6 +35,13 @@ All notable changes to this launcher. The format follows
     `eeprom.bin` mirror between `runtimes/<game>/xbased/hdd/` and
     `saves/<game>/`, while leaving any existing files in `saves/<game>/`
     untouched.
+
+### Fixed
+
+- A pad that drives now rumbles with the game's vibration, at the force
+  feedback strength; before, the vibration went to the wheel's haptic path,
+  which a pad doesn't have, and was lost. Wheels keep their force feedback
+  ([rea-launcher-sdk#7](https://github.com/akitaonrails/rea-launcher-sdk/issues/7)).
 
 ## 0.8.2 - 2026-12-07
 

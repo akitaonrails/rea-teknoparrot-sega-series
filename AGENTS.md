@@ -5,7 +5,7 @@ Sega arcade racers the owner dumped from TeknoParrot: OutRun 2 SP SDX
 (Lindbergh), OutRun 2 SP Special Tours and Crazy Taxi High Roller (Chihiro),
 SEGA Rally 3 (Europa-R), SEGA Racing Classic (RingWide) and Daytona
 Championship USA (Sega PC). Built on
-[rea-launcher-sdk](https://github.com/akitaonrails/rea-launcher-sdk) v0.10.0 (its TeknoParrot hub modules).
+[rea-launcher-sdk](https://github.com/akitaonrails/rea-launcher-sdk) (its TeknoParrot hub modules; the pinned tag is in `sdk/VERSION`).
 
 **Read `sdk/docs/STANDARDS.md` before any work; the playbooks are in
 `sdk/docs/playbooks/`** (vendored from the SDK at the tag in `sdk/VERSION`).
