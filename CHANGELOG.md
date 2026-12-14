@@ -31,10 +31,12 @@ All notable changes to this launcher. The format follows
     `outrun2.xbe`) and enabled Chihiro DIMM RAM disc speed (`devtime=0`) so
     Crazy Taxi High Roller streams straight into attract mode and gameplay at
     60 fps on Vulkan with internal scaling up to 8x and FSR 1.
-  - Chihiro NVRAM (`chihiro/*.nv`, with Free Play auto-enabled) and
-    `eeprom.bin` mirror between `runtimes/<game>/xbased/hdd/` and
-    `saves/<game>/`, while leaving any existing files in `saves/<game>/`
-    untouched.
+  - Chihiro NVRAM (`chihiro/*.nv`) and `eeprom.bin` mirror between
+    `runtimes/<game>/xbased/hdd/` and `saves/<game>/`, while leaving any
+    existing files in `saves/<game>/` untouched. The first start asks for
+    coins; Free Play is on from the second start.
+  - Records and settings saved by the xemu builds (0.8.x) don't carry over;
+    those files stay where they were.
 
 ### Fixed
 
