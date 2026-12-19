@@ -82,6 +82,8 @@ Test options for --play:
 
   sega-launcher --help                   this text
 
+  sega-launcher --remove-library <folder>  remove a library folder (repeatable)
+
 
 $ sega-launcher --check --linux
 exit 1
@@ -137,6 +139,8 @@ Test options for --play:
 
   sega-launcher --help                   this text
 
+  sega-launcher --remove-library <folder>  remove a library folder (repeatable)
+
 
 $ sega-launcher --play sr3 --headless --seconds 1
 exit 1
@@ -180,6 +184,8 @@ Test options for --play:
 
   sega-launcher --help                   this text
 
+  sega-launcher --remove-library <folder>  remove a library folder (repeatable)
+
 
 $ sega-launcher --headless
 exit 2
@@ -215,6 +221,8 @@ Test options for --play:
   --seconds <n>            stop the game after n seconds
 
   sega-launcher --help                   this text
+
+  sega-launcher --remove-library <folder>  remove a library folder (repeatable)
 
 
 $ sega-launcher --render 1920x1080
@@ -252,6 +260,8 @@ Test options for --play:
 
   sega-launcher --help                   this text
 
+  sega-launcher --remove-library <folder>  remove a library folder (repeatable)
+
 
 $ sega-launcher --list --check
 exit 2
@@ -287,6 +297,8 @@ Test options for --play:
   --seconds <n>            stop the game after n seconds
 
   sega-launcher --help                   this text
+
+  sega-launcher --remove-library <folder>  remove a library folder (repeatable)
 
 
 $ sega-launcher --steering-lock 333 --play sr3
@@ -324,6 +336,8 @@ Test options for --play:
 
   sega-launcher --help                   this text
 
+  sega-launcher --remove-library <folder>  remove a library folder (repeatable)
+
 
 $ sega-launcher --seconds soon --play sr3
 exit 2
@@ -359,6 +373,8 @@ Test options for --play:
   --seconds <n>            stop the game after n seconds
 
   sega-launcher --help                   this text
+
+  sega-launcher --remove-library <folder>  remove a library folder (repeatable)
 
 
 $ sega-launcher --set
@@ -396,6 +412,8 @@ Test options for --play:
 
   sega-launcher --help                   this text
 
+  sega-launcher --remove-library <folder>  remove a library folder (repeatable)
+
 
 $ sega-launcher --play f355 --input-script <tmp>/s.txt
 exit 2
@@ -431,6 +449,8 @@ Test options for --play:
   --seconds <n>            stop the game after n seconds
 
   sega-launcher --help                   this text
+
+  sega-launcher --remove-library <folder>  remove a library folder (repeatable)
 
 
 == launcher.cfg

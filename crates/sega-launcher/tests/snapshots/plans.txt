@@ -323,6 +323,7 @@ gamescope:
   enabled: false
 port: 38000
 env:
+  WAL_WINDOW_CLOSE: "1"
   WAL_EUROPAR_RESOLUTION: "1280x720"
   WAL_EUROPAR_FREEPLAY: "1"
   WAL_EUROPAR_FFB: "100"
@@ -351,6 +352,7 @@ gamescope:
   enabled: false
 port: 38000
 env:
+  WAL_WINDOW_CLOSE: "1"
   WAL_EUROPAR_RESOLUTION: "1920x1080"
   WAL_EUROPAR_FREEPLAY: "1"
   WAL_EUROPAR_FFB: "100"
@@ -379,6 +381,7 @@ gamescope:
   enabled: false
 port: 38000
 env:
+  WAL_WINDOW_CLOSE: "1"
   WAL_EUROPAR_RESOLUTION: "1280x720"
   WAL_EUROPAR_FREEPLAY: "1"
   WAL_EUROPAR_FFB: "100"
@@ -407,6 +410,7 @@ gamescope:
   enabled: false
 port: 38000
 env:
+  WAL_WINDOW_CLOSE: "1"
   WAL_RINGEDGE_GL_SCALE: "1280x720"
   WAL_DINPUT_DISABLE: "1"
 
@@ -434,6 +438,7 @@ gamescope:
   enabled: false
 port: 38000
 env:
+  WAL_WINDOW_CLOSE: "1"
   WAL_RINGEDGE_GL_SCALE: "2560x1440"
   WAL_DINPUT_DISABLE: "1"
 
@@ -461,6 +466,7 @@ gamescope:
   enabled: false
 port: 38000
 env:
+  WAL_WINDOW_CLOSE: "1"
   WAL_RINGEDGE_GL_SCALE: "1280x720"
   WAL_DINPUT_DISABLE: "1"
 
@@ -488,6 +494,7 @@ gamescope:
   enabled: false
 port: 38000
 env:
+  WAL_WINDOW_CLOSE: "1"
   WAL_SEGASHELL_FFB: "100"
 
 == Linux dcusa recommended
@@ -514,6 +521,7 @@ gamescope:
   enabled: false
 port: 38000
 env:
+  WAL_WINDOW_CLOSE: "1"
   WAL_SEGASHELL_FFB: "100"
 
 == Linux dcusa steam_deck
@@ -540,6 +548,7 @@ gamescope:
   enabled: false
 port: 38000
 env:
+  WAL_WINDOW_CLOSE: "1"
   WAL_SEGASHELL_FFB: "100"
 
 == Linux f355 original
@@ -932,6 +941,7 @@ gamescope:
   enabled: false
 port: 38000
 env:
+  WAL_WINDOW_CLOSE: "1"
   WAL_EUROPAR_RESOLUTION: "1280x720"
   WAL_EUROPAR_FREEPLAY: "1"
   WAL_EUROPAR_FFB: "100"
@@ -957,6 +967,7 @@ gamescope:
   enabled: false
 port: 38000
 env:
+  WAL_WINDOW_CLOSE: "1"
   WAL_EUROPAR_RESOLUTION: "1920x1080"
   WAL_EUROPAR_FREEPLAY: "1"
   WAL_EUROPAR_FFB: "100"
@@ -982,6 +993,7 @@ gamescope:
   enabled: false
 port: 38000
 env:
+  WAL_WINDOW_CLOSE: "1"
   WAL_EUROPAR_RESOLUTION: "1280x720"
   WAL_EUROPAR_FREEPLAY: "1"
   WAL_EUROPAR_FFB: "100"
@@ -1007,6 +1019,7 @@ gamescope:
   enabled: false
 port: 38000
 env:
+  WAL_WINDOW_CLOSE: "1"
   WAL_RINGEDGE_GL_SCALE: "1280x720"
   WAL_DINPUT_DISABLE: "1"
 
@@ -1031,6 +1044,7 @@ gamescope:
   enabled: false
 port: 38000
 env:
+  WAL_WINDOW_CLOSE: "1"
   WAL_RINGEDGE_GL_SCALE: "2560x1440"
   WAL_DINPUT_DISABLE: "1"
 
@@ -1055,6 +1069,7 @@ gamescope:
   enabled: false
 port: 38000
 env:
+  WAL_WINDOW_CLOSE: "1"
   WAL_RINGEDGE_GL_SCALE: "1280x720"
   WAL_DINPUT_DISABLE: "1"
 
@@ -1079,6 +1094,7 @@ gamescope:
   enabled: false
 port: 38000
 env:
+  WAL_WINDOW_CLOSE: "1"
   WAL_SEGASHELL_FFB: "100"
 
 == Windows dcusa recommended
@@ -1102,6 +1118,7 @@ gamescope:
   enabled: false
 port: 38000
 env:
+  WAL_WINDOW_CLOSE: "1"
   WAL_SEGASHELL_FFB: "100"
 
 == Windows dcusa steam_deck
@@ -1125,6 +1142,7 @@ gamescope:
   enabled: false
 port: 38000
 env:
+  WAL_WINDOW_CLOSE: "1"
   WAL_SEGASHELL_FFB: "100"
 
 == Windows f355 original

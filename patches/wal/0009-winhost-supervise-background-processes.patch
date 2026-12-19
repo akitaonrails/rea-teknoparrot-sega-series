@@ -1,0 +1,292 @@
+diff --git a/crates/winhost/src/main.rs b/crates/winhost/src/main.rs
+index 104b9b1..5d2c352 100644
+--- a/crates/winhost/src/main.rs
++++ b/crates/winhost/src/main.rs
+@@ -297,6 +297,7 @@ fn run(profile: &Profile, args: &Args, script: Option<script::Script>) -> Result
+     }
+ 
+     let server = start_server(profile.port)?;
++    let mut backgrounds: Vec<(String, PathBuf, std::process::Child)> = Vec::new();
+     // programs left running beside the game (amdaemon), through wal-loader with the payload
+     for program in &profile.background {
+         let words: Vec<String> = screen_args(&program.split(' ').filter(|w| !w.is_empty()).map(String::from).collect::<Vec<_>>());
+@@ -307,20 +308,29 @@ fn run(profile: &Profile, args: &Args, script: Option<script::Script>) -> Result
+         }
+         let mut cmd = command(&target, loader.as_deref(), &target, rest);
+         eprintln!("winhost: starting background program {first}");
+-        cmd.stdin(std::process::Stdio::null()).spawn().with_context(|| format!("starting background program {first}"))?;
++        let bg = cmd.stdin(std::process::Stdio::null()).spawn().with_context(|| format!("starting background program {first}"))?;
++        backgrounds.push((first.clone(), target, bg));
+     }
+     let mut cmd = game_command(&profile.args, false, None);
+     if !profile.background.is_empty() {
+         std::thread::sleep(Duration::from_millis(profile.background_wait_ms));
++        check_backgrounds(&mut backgrounds, &run_exe_dir, &game_exe, None)?;
+         cmd.env("WAL_LOG_APPEND", "1");
+     }
+-    let mut child = cmd.stdin(std::process::Stdio::null()).spawn().context("starting the game")?;
++    let mut child = match cmd.stdin(std::process::Stdio::null()).spawn().context("starting the game") {
++        Ok(c) => c,
++        Err(e) => {
++            stop_backgrounds(&mut backgrounds);
++            return Err(e);
++        }
++    };
+ 
+     let pipe = args.input_pipe.then(pipe::Pipe::start);
+     let mut last = InputFrame::default();
+     let mut last_sent = Instant::now();
+     let status = loop {
+         std::thread::sleep(Duration::from_millis(4));
++        check_backgrounds(&mut backgrounds, &run_exe_dir, &game_exe, Some(&mut child))?;
+         let mut frame = pipe.as_ref().map(pipe::Pipe::frame).unwrap_or_default();
+         if let Some(s) = &script {
+             for (p, stick) in frame.players.iter_mut().enumerate() {
+@@ -350,12 +360,19 @@ fn run(profile: &Profile, args: &Args, script: Option<script::Script>) -> Result
+                     Some(e) => (Some(e), words[1..].iter().map(|a| a.to_string()).collect()),
+                     None => (None, profile.args.iter().cloned().chain(words.iter().map(|a| a.to_string())).collect()),
+                 };
+-                child = game_command(&rest, true, other).stdin(std::process::Stdio::null()).spawn().context("starting the game again")?;
++                child = match game_command(&rest, true, other).stdin(std::process::Stdio::null()).spawn().context("starting the game again") {
++                    Ok(c) => c,
++                    Err(e) => {
++                        stop_backgrounds(&mut backgrounds);
++                        return Err(e);
++                    }
++                };
+                 continue;
+             }
+             break status;
+         }
+     };
++    stop_backgrounds(&mut backgrounds);
+     eprintln!("winhost: game exited ({status})");
+     let code = status.code().map(|c| c as u32).unwrap_or(1);
+     if code != 0
+@@ -449,3 +466,60 @@ fn start_server(port: u16) -> Result<server::Server> {
+         }
+     }
+ }
++
++#[cfg(windows)]
++fn stop_backgrounds(backgrounds: &mut Vec<(String, PathBuf, std::process::Child)>) {
++    for (_, _, mut bg) in backgrounds.drain(..) {
++        let _ = bg.kill();
++        let _ = bg.wait();
++    }
++}
++
++#[cfg(windows)]
++fn format_bg_exit(status: std::process::ExitStatus) -> String {
++    match status.code().map(|c| c as u32) {
++        Some(0xC000_0135) => "0xC0000135 (STATUS_DLL_NOT_FOUND)".into(),
++        Some(0xC000_007B) => "0xC000007B (STATUS_INVALID_IMAGE_FORMAT)".into(),
++        Some(code) => format!("{code:#010X} ({status})"),
++        None => status.to_string(),
++    }
++}
++
++#[cfg(windows)]
++fn check_backgrounds(
++    backgrounds: &mut Vec<(String, PathBuf, std::process::Child)>,
++    run_exe_dir: &Path,
++    game_exe: &Path,
++    mut game_child: Option<&mut std::process::Child>,
++) -> Result<()> {
++    let mut exited = None;
++    for (name, target, bg) in backgrounds.iter_mut() {
++        if let Some(status) = bg.try_wait()? {
++            exited = Some((name.clone(), target.clone(), status));
++            break;
++        }
++    }
++    let Some((name, target, status)) = exited else {
++        return Ok(());
++    };
++    if let Some(child) = game_child.as_mut() {
++        let _ = child.kill();
++        let _ = child.wait();
++    }
++    stop_backgrounds(backgrounds);
++    let mut missing = native::missing_pe_imports(&target, run_exe_dir);
++    for dll in native::missing_pe_imports(game_exe, run_exe_dir) {
++        if !missing.iter().any(|m| m.eq_ignore_ascii_case(&dll)) {
++            missing.push(dll);
++        }
++    }
++    let exit_desc = format_bg_exit(status);
++    if !missing.is_empty() {
++        bail!(
++            "background program {name} exited early ({exit_desc}): missing DLLs: {} \
++             (install the required Microsoft Visual C++ or DirectX Redistributable)",
++            missing.join(", ")
++        );
++    }
++    bail!("background program {name} exited early ({exit_desc})");
++}
+diff --git a/crates/winhost/src/native.rs b/crates/winhost/src/native.rs
+index 667e66e..78eca69 100644
+--- a/crates/winhost/src/native.rs
++++ b/crates/winhost/src/native.rs
+@@ -358,6 +358,126 @@ pub fn check_tricks(tricks: &[String], game64: bool) {
+     }
+ }
+ 
++/// Parses the direct PE import table of `pe` and returns imported DLL names (excluding virtual
++/// `api-ms-win-*` / `ext-ms-*` API sets), together with whether `pe` is 64-bit (`PE32+`).
++pub fn pe_direct_imports(bytes: &[u8]) -> Option<(bool, Vec<String>)> {
++    if bytes.get(0..2) != Some(b"MZ") {
++        return None;
++    }
++    let pe_off = u32::from_le_bytes(bytes.get(0x3c..0x40)?.try_into().ok()?) as usize;
++    if bytes.get(pe_off..pe_off + 4) != Some(b"PE\0\0") {
++        return None;
++    }
++    let num_sections =
++        u16::from_le_bytes(bytes.get(pe_off + 6..pe_off + 8)?.try_into().ok()?) as usize;
++    let opt_size =
++        u16::from_le_bytes(bytes.get(pe_off + 20..pe_off + 22)?.try_into().ok()?) as usize;
++    let opt = pe_off + 24;
++    let magic = u16::from_le_bytes(bytes.get(opt..opt + 2)?.try_into().ok()?);
++    let (pe64, import_dir_off) = match magic {
++        0x10b => (false, opt + 104),
++        0x20b => (true, opt + 120),
++        _ => return None,
++    };
++    if opt + opt_size < import_dir_off + 8 {
++        return Some((pe64, Vec::new()));
++    }
++    let import_rva =
++        u32::from_le_bytes(bytes.get(import_dir_off..import_dir_off + 4)?.try_into().ok()?);
++    if import_rva == 0 {
++        return Some((pe64, Vec::new()));
++    }
++    let sec_base = opt + opt_size;
++    let mut sections = Vec::with_capacity(num_sections);
++    for i in 0..num_sections {
++        let s = sec_base + i * 40;
++        let vsize = u32::from_le_bytes(bytes.get(s + 8..s + 12)?.try_into().ok()?);
++        let vaddr = u32::from_le_bytes(bytes.get(s + 12..s + 16)?.try_into().ok()?);
++        let rsize = u32::from_le_bytes(bytes.get(s + 16..s + 20)?.try_into().ok()?);
++        let rptr = u32::from_le_bytes(bytes.get(s + 20..s + 24)?.try_into().ok()?);
++        sections.push((vaddr, vsize.max(rsize), rsize, rptr));
++    }
++    let rva_to_off = |rva: u32| -> Option<usize> {
++        for &(vaddr, span, rsize, rptr) in &sections {
++            if rva >= vaddr && rva < vaddr.saturating_add(span) {
++                let delta = rva - vaddr;
++                if delta < rsize {
++                    return Some(rptr as usize + delta as usize);
++                }
++            }
++        }
++        None
++    };
++    let mut desc_off = rva_to_off(import_rva)?;
++    let mut out = Vec::new();
++    while let Some(desc) = bytes.get(desc_off..desc_off + 20) {
++        let name_rva = u32::from_le_bytes(desc[12..16].try_into().ok()?);
++        if name_rva == 0 {
++            break;
++        }
++        if let Some(noff) = rva_to_off(name_rva)
++            && let Some(tail) = bytes.get(noff..)
++        {
++            let end = tail.iter().position(|&b| b == 0).unwrap_or(tail.len());
++            if let Ok(name) = std::str::from_utf8(&tail[..end]) {
++                let lower = name.to_ascii_lowercase();
++                if !lower.is_empty()
++                    && !lower.starts_with("api-ms-win-")
++                    && !lower.starts_with("ext-ms-")
++                    && !out.iter().any(|existing: &String| existing.eq_ignore_ascii_case(name))
++                {
++                    out.push(name.to_string());
++                }
++            }
++        }
++        desc_off += 20;
++    }
++    Some((pe64, out))
++}
++
++fn dir_has_dll(dir: &Path, dll: &str) -> bool {
++    if dir.join(dll).is_file() {
++        return true;
++    }
++    std::fs::read_dir(dir)
++        .ok()
++        .into_iter()
++        .flatten()
++        .flatten()
++        .any(|e| {
++            e.file_name()
++                .to_str()
++                .is_some_and(|n| n.eq_ignore_ascii_case(dll))
++                && e.path().is_file()
++        })
++}
++
++/// Returns direct imported DLLs of `pe` that are missing from both `run_exe_dir` and the matching
++/// Windows system directory (`System32` / `SysWOW64`).
++pub fn missing_pe_imports(pe: &Path, run_exe_dir: &Path) -> Vec<String> {
++    let Ok(bytes) = std::fs::read(pe) else {
++        return Vec::new();
++    };
++    let Some((pe64, imports)) = pe_direct_imports(&bytes) else {
++        return Vec::new();
++    };
++    let windir = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
++    let system = Path::new(&windir).join(if pe64 || !cfg!(target_pointer_width = "64") {
++        "System32"
++    } else {
++        "SysWOW64"
++    });
++    let downlevel = system.join("downlevel");
++    imports
++        .into_iter()
++        .filter(|dll| {
++            !dir_has_dll(run_exe_dir, dll)
++                && !dir_has_dll(&system, dll)
++                && !dir_has_dll(&downlevel, dll)
++        })
++        .collect()
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+@@ -449,4 +569,34 @@ mod tests {
+         let _ = remove(&host_dev, &host_plain);
+         let _ = std::fs::remove_dir_all(&base);
+     }
++
++    #[test]
++    fn extracts_direct_pe_imports_and_skips_api_sets() {
++        let mut pe = vec![0u8; 0x300];
++        pe[0..2].copy_from_slice(b"MZ");
++        pe[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
++        pe[0x80..0x84].copy_from_slice(b"PE\0\0");
++        pe[0x86..0x88].copy_from_slice(&1u16.to_le_bytes()); // 1 section
++        pe[0x94..0x96].copy_from_slice(&0xf0u16.to_le_bytes()); // PE32+ optional header size
++        let opt = 0x98;
++        pe[opt..opt + 2].copy_from_slice(&0x20bu16.to_le_bytes()); // PE32+
++        pe[opt + 120..opt + 124].copy_from_slice(&0x1000u32.to_le_bytes()); // import RVA
++        pe[opt + 124..opt + 128].copy_from_slice(&60u32.to_le_bytes());
++        let sec = opt + 0xf0;
++        pe[sec + 8..sec + 12].copy_from_slice(&0x100u32.to_le_bytes()); // VirtualSize
++        pe[sec + 12..sec + 16].copy_from_slice(&0x1000u32.to_le_bytes()); // VirtualAddress
++        pe[sec + 16..sec + 20].copy_from_slice(&0x100u32.to_le_bytes()); // SizeOfRawData
++        pe[sec + 20..sec + 24].copy_from_slice(&0x200u32.to_le_bytes()); // PointerToRawData
++        // Import descriptor 0 -> name at RVA 0x1040 ("VCRUNTIME140.dll")
++        pe[0x200 + 12..0x200 + 16].copy_from_slice(&0x1040u32.to_le_bytes());
++        // Import descriptor 1 -> name at RVA 0x1060 ("api-ms-win-crt-runtime-l1-1-0.dll")
++        pe[0x214 + 12..0x214 + 16].copy_from_slice(&0x1060u32.to_le_bytes());
++        // Import descriptor 2 -> terminator (0)
++        pe[0x240..0x251].copy_from_slice(b"VCRUNTIME140.dll\0");
++        pe[0x260..0x282].copy_from_slice(b"api-ms-win-crt-runtime-l1-1-0.dll\0");
++
++        let (pe64, imports) = pe_direct_imports(&pe).expect("valid synthetic PE32+");
++        assert!(pe64);
++        assert_eq!(imports, vec!["VCRUNTIME140.dll"]);
++    }
+ }

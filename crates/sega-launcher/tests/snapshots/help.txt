@@ -26,3 +26,5 @@ Test options for --play:
   --seconds <n>            stop the game after n seconds
 
   sega-launcher --help                   this text
+
+  sega-launcher --remove-library <folder>  remove a library folder (repeatable)

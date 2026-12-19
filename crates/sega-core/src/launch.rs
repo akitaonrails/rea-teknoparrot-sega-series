@@ -240,7 +240,7 @@ pub const DINPUT_DISABLE: &str = "WAL_DINPUT_DISABLE";
 /// second scaling here made 50 % a quarter (rea-teknoparrot-sega-series#6).
 pub fn wal_layer(game: &Game, size: Size, port: u16) -> String {
     let ffb = 100;
-    let mut env = Vec::new();
+    let mut env = vec![("WAL_WINDOW_CLOSE", "1".to_string())];
     match game.route {
         Route::Wal {
             system: "ringedge", ..
@@ -809,6 +809,7 @@ mod tests {
         for host in [Host::Linux, Host::Windows] {
             let p = plan_for(GameId::RacingClassic, &Settings::default(), false, host);
             let layer = file(&p, "layer-src.yaml");
+            assert!(layer.contains("\n  WAL_WINDOW_CLOSE: \"1\"\n"), "{layer}");
             assert!(layer.contains("\n  WAL_DINPUT_DISABLE: \"1\"\n"), "{layer}");
         }
         // SEGA Rally 3's own profile sets it; Daytona's I/O board is a DirectInput device

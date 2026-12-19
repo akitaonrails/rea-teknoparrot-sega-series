@@ -99,6 +99,35 @@ fn run_of(inv: &Invocation) -> Run {
     }
 }
 
+const REMOVE_LIBRARY: &str = "--remove-library";
+
+fn usage() -> String {
+    format!(
+        "{}\n  sega-launcher --remove-library <folder>  remove a library folder (repeatable)\n",
+        cli::usage(&CLI)
+    )
+}
+
+fn split_remove_libraries(args: &[String]) -> Result<(Vec<String>, Vec<String>), String> {
+    let mut removed = Vec::new();
+    let mut rest = Vec::new();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.strip_prefix(REMOVE_LIBRARY) {
+            Some("") => removed.push(it.next().ok_or("--remove-library needs a folder")?.clone()),
+            Some(v) if v.starts_with('=') => {
+                let v = &v[1..];
+                if v.is_empty() {
+                    return Err("--remove-library needs a folder".into());
+                }
+                removed.push(v.to_string());
+            }
+            _ => rest.push(a.clone()),
+        }
+    }
+    Ok((removed, rest))
+}
+
 fn main() -> ExitCode {
     // a Flycast board the session started (F355): become Flycast
     #[cfg(unix)]
@@ -110,15 +139,22 @@ fn main() -> ExitCode {
         rea_launcher_win32::console::attach_parent();
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let inv = match cli::parse(&CLI, args.iter().cloned()) {
-        Ok(inv) => inv,
+    let parsed = split_remove_libraries(&args).and_then(|(removed, rest)| {
+        let mut inv = cli::parse(&CLI, rest)?;
+        if !removed.is_empty() && inv.mode == Mode::Window {
+            inv.mode = Mode::Configure;
+        }
+        Ok((removed, inv))
+    });
+    let (remove_libraries, inv) = match parsed {
+        Ok(pair) => pair,
         Err(e) => {
-            eprintln!("{e}\n\n{}", cli::usage(&CLI));
+            eprintln!("{e}\n\n{}", usage());
             return ExitCode::from(BAD_COMMAND_LINE);
         }
     };
     if inv.mode == Mode::Help {
-        print!("{}", cli::usage(&CLI));
+        print!("{}", usage());
         return ExitCode::from(OK);
     }
     let paths = HubPaths::discover(&paths::dirs());
@@ -134,12 +170,13 @@ fn main() -> ExitCode {
         };
         rea_launcher_ui::hub::fatal(&ui::THEME, &log, text, Some(link), says);
     };
-    let _instance = if !needs_lock(&inv) {
+    let changes_cfg = writes(&inv) || !remove_libraries.is_empty();
+    let _instance = if !needs_lock(&inv, &remove_libraries) {
         None
     } else {
         match rea_launcher::instance::single(INSTANCE) {
             Ok(guard) => Some(guard),
-            Err(running) if inv.is_action() || writes(&inv) => {
+            Err(running) if inv.is_action() || changes_cfg => {
                 fail(
                     "The Sega Racing Launcher is already open. Close it first (or end it from \
                      Task Manager if it isn't responding), then try again.",
@@ -155,7 +192,7 @@ fn main() -> ExitCode {
             }
         }
     };
-    match run_mode(&paths, &inv) {
+    match run_mode(&paths, &inv, &remove_libraries) {
         Ok(code) => ExitCode::from(code),
         Err(e) => {
             fail(&e);
@@ -164,12 +201,12 @@ fn main() -> ExitCode {
     }
 }
 
-fn run_mode(paths: &HubPaths, inv: &Invocation) -> Result<u8, String> {
+fn run_mode(paths: &HubPaths, inv: &Invocation, remove_libraries: &[String]) -> Result<u8, String> {
     session::cleanup_stale_subst_drives(&paths.data);
     let mut config = paths::config(paths)
         .map_err(|e| format!("couldn't read {}: {e}", display_path(&paths.config_file())))?;
-    if writes(inv) {
-        configure(paths, &mut config, inv)?;
+    if writes(inv) || !remove_libraries.is_empty() {
+        configure(paths, &mut config, inv, remove_libraries)?;
     }
     match &inv.mode {
         Mode::Window => ui::run(paths.clone()).map(|()| OK),
@@ -194,7 +231,15 @@ fn game_of(slug: &str) -> &'static Game {
 }
 
 /// The library folders and paths of the command line saved in `launcher.cfg`.
-fn configure(paths: &HubPaths, config: &mut HubConfig, inv: &Invocation) -> Result<(), String> {
+fn configure(
+    paths: &HubPaths,
+    config: &mut HubConfig,
+    inv: &Invocation,
+    remove_libraries: &[String],
+) -> Result<(), String> {
+    for dir in remove_libraries {
+        config.remove_library(&typed_path(dir, rea_launcher::hub::PathKind::Folder, "")?);
+    }
     for dir in &inv.libraries {
         let typed = dir.to_string_lossy();
         config.add_library(&typed_path(
@@ -279,8 +324,8 @@ fn writes(inv: &Invocation) -> bool {
 /// Whether this run takes the single-instance lock: everything but a
 /// `--list` that writes nothing (it only reads, so it works while the
 /// window is open).
-fn needs_lock(inv: &Invocation) -> bool {
-    !matches!(inv.mode, Mode::List | Mode::Check(_)) || writes(inv)
+fn needs_lock(inv: &Invocation, remove_libraries: &[String]) -> bool {
+    !matches!(inv.mode, Mode::List | Mode::Check(_)) || writes(inv) || !remove_libraries.is_empty()
 }
 
 fn state(game: &Game) -> String {
@@ -553,12 +598,47 @@ mod tests {
 
     #[test]
     fn only_a_list_that_writes_nothing_goes_without_the_lock() {
-        assert!(!needs_lock(&parse_v(&["--list"])));
-        assert!(needs_lock(&parse_v(&["--list", "--library", "/games"])));
-        assert!(needs_lock(&parse_v(&["--list", "--bios", "/bios"])));
-        assert!(!needs_lock(&parse_v(&["--check"])));
-        assert!(needs_lock(&parse_v(&["--check", "--library", "/games"])));
-        assert!(needs_lock(&parse_v(&[])));
+        let none: [String; 0] = [];
+        let rem = ["old".to_string()];
+        assert!(!needs_lock(&parse_v(&["--list"]), &none));
+        assert!(needs_lock(&parse_v(&["--list"]), &rem));
+        assert!(needs_lock(
+            &parse_v(&["--list", "--library", "/games"]),
+            &none
+        ));
+        assert!(needs_lock(&parse_v(&["--list", "--bios", "/bios"]), &none));
+        assert!(!needs_lock(&parse_v(&["--check"]), &none));
+        assert!(needs_lock(&parse_v(&["--check"]), &rem));
+        assert!(needs_lock(
+            &parse_v(&["--check", "--library", "/games"]),
+            &none
+        ));
+        assert!(needs_lock(&parse_v(&[]), &none));
+    }
+
+    #[test]
+    fn remove_library_updates_saved_libraries() {
+        let t = tempfile::tempdir().unwrap();
+        let p = paths_in(t.path());
+        let a = t.path().join("a");
+        let b = t.path().join("b");
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        let mut cfg = HubConfig::new(paths::FIELDS);
+        let add = parse_v(&[
+            "--library",
+            a.to_str().unwrap(),
+            "--library",
+            b.to_str().unwrap(),
+        ]);
+        configure(&p, &mut cfg, &add, &[]).unwrap();
+        let (removed, rest) =
+            split_remove_libraries(&["--remove-library".into(), a.to_str().unwrap().into()])
+                .unwrap();
+        assert!(rest.is_empty());
+        configure(&p, &mut cfg, &parse_v(&[]), &removed).unwrap();
+        let saved = paths::config(&p).unwrap();
+        assert_eq!(saved.libraries, vec![b]);
     }
 
     #[test]

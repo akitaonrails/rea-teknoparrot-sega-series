@@ -6,6 +6,40 @@ All notable changes to this launcher. The format follows
 
 ## Unreleased
 
+### Added
+
+- `--remove-library <folder>` CLI flag (alongside the Remove button on the
+  Folders and BIOS page) to remove a saved game library folder without editing
+  `launcher.cfg` by hand
+  ([#13](https://github.com/akitaonrails/rea-teknoparrot-sega-series/issues/13)).
+- Added Logitech RS50 Direct Drive base (`046d:c276`) and dual-clutch rim
+  pedal axis recognition via `rea-launcher-sdk v0.16.0`.
+
+### Changed
+
+- Updated `rea-launcher-sdk` to `v0.16.0`.
+- Documented `F11` (launcher fullscreen toggle), `Alt+F4` / window-close exit
+  across all loaders, `--remove-library`, and the supported Daytona
+  Championship USA edition (`New Season Edition`, v190306, `Daytona.exe`
+  SHA-256 `8ba4048f…`) in `README.md`
+  ([#13](https://github.com/akitaonrails/rea-teknoparrot-sega-series/issues/13)).
+
+### Fixed
+
+- Enabled `WAL_WINDOW_CLOSE=1` and added
+  `patches/wal/0008-window-close-request-ends-the-game.patch` for SEGA Rally 3,
+  SEGA Racing Classic, and Daytona Championship USA so `Alt+F4` and `WM_CLOSE`
+  end the running game cleanly instead of being ignored by borderless cabinet
+  popups
+  ([#13](https://github.com/akitaonrails/rea-teknoparrot-sega-series/issues/13)).
+- Linux / SteamOS / Bazzite Gaming Mode: when the launcher is already running
+  inside an outer `gamescope` session (`GAMESCOPE_WAYLAND_DISPLAY`), it skips
+  spawning a nested `gamescope` wrapper while keeping `NO_WSI` and read-only
+  `bwrap` binds.
+- Windows (`winhost` in `patches/wal/0009-winhost-supervise-background-processes.patch`):
+  background helper processes are supervised and report missing PE imported
+  DLLs on early exit (`0xC0000135` / `0xC000007B`) instead of hanging.
+
 ## 0.9.0 - 2026-12-14
 
 ### Changed

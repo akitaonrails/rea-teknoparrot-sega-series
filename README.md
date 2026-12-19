@@ -47,7 +47,9 @@ repository, with its poster image. -->
 
 - Your own TeknoParrot dumps of the games, one folder each, as the community
   shares them (the launcher knows each game by the SHA-256 of its main
-  file, and lists any build it doesn't know).
+  file, and lists any build it doesn't know). For **Daytona Championship USA**,
+  the supported build is **New Season Edition (v190306)** (`Daytona.exe`
+  SHA-256 `8ba4048f6b5695b3c600b6959d780be1a44bfdebc23e1337e8490a3577cf0eb5`).
 - Linux on x86-64 with a Vulkan driver, gamescope and bubblewrap (most
   gaming setups have them). The release package brings Wine, the loaders
   and everything else.
@@ -90,7 +92,11 @@ F355 Challenge 2, add your BIOS folder under **Settings → Folders and BIOS**.
 
 Everything works with a mouse, the keyboard or a pad: the d-pad or left
 stick moves, A chooses, B goes back, Start plays, Y opens Settings, the
-shoulder buttons change tabs. While a game runs the pad belongs to the game.
+shoulder buttons change tabs, and `F11` toggles the launcher window between
+windowed and full screen. While a game runs the pad belongs to the game, and
+`Alt+F4` (or closing the game window) exits the running game cleanly back to
+the launcher across all four loaders (`windowsarcadeloader`, `xbased`,
+`lindbergh-loader` and `Flycast`).
 Options a game can't use here are shown greyed out with the reason (on
 Windows: the screen-size, upscaler, sharpness and full-screen rows, which
 are for gamescope on Linux).
@@ -124,8 +130,9 @@ first and the other flags win; any picture flag makes the look Custom.
 
 Other commands: `--list` (what was found; works while the window is open),
 `--check [<game>]` (what could start, without starting), `--library
-<folder>`, `--bios <folder>`, `--help`. `--game <game>` is `--set`'s old
-name.
+<folder>`, `--remove-library <folder>` (or the **Remove** button under
+**Folders and BIOS**), `--bios <folder>`, `--help`. `--game <game>` is
+`--set`'s old name.
 
 ## Where things live
 

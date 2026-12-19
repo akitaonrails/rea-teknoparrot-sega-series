@@ -698,18 +698,39 @@ fn session_argv(plan: &Plan, libraries: &[PathBuf], data: &Path) -> Vec<String> 
             cpus::uniform_cpus(&all, core.as_deref())
         })
         .flatten();
-    command_line(plan, libraries, data, which("bwrap").is_some(), cpus)
+    let headless = plan.gamescope.iter().any(|a| a == "headless");
+    let use_gamescope = headless || !rea_launcher::gamescope::in_gamescope();
+    command_line_for(
+        plan,
+        libraries,
+        data,
+        which("bwrap").is_some(),
+        cpus,
+        use_gamescope,
+    )
 }
 
 /// [`session_argv`] on Linux, with what this machine has decided: the
 /// library read-only (each folder only if it is there), the data folder
 /// writable again when a library holds it (`--library ~`).
+#[cfg(all(test, unix))]
 fn command_line(
     plan: &Plan,
     libraries: &[PathBuf],
     data: &Path,
     bwrap: bool,
     cpus: Option<Vec<u32>>,
+) -> Vec<String> {
+    command_line_for(plan, libraries, data, bwrap, cpus, true)
+}
+
+fn command_line_for(
+    plan: &Plan,
+    libraries: &[PathBuf],
+    data: &Path,
+    bwrap: bool,
+    cpus: Option<Vec<u32>>,
+    use_gamescope: bool,
 ) -> Vec<String> {
     CommandLine {
         gamescope: plan.gamescope.clone(),
@@ -718,7 +739,7 @@ fn command_line(
         writable: vec![data.to_path_buf()],
         cpus: cpus.map(|set| cpus::taskset_list(&set)),
     }
-    .argv(&plan.game.program, &plan.game.args)
+    .argv_for(use_gamescope, &plan.game.program, &plan.game.args)
 }
 
 #[cfg(test)]
@@ -1065,6 +1086,16 @@ mod tests {
             ),
             "{pinned}"
         );
+        // already inside Steam Gaming Mode / outer gamescope: skip nested gamescope while keeping NO_WSI
+        let nested =
+            command_line_for(&plan, &["/lib".into()], Path::new("/d"), true, None, false).join(" ");
+        assert!(
+            nested.starts_with(
+                "env ENABLE_GAMESCOPE_WSI=0 DISABLE_GAMESCOPE_WSI=1 bwrap --dev-bind / / "
+            ),
+            "{nested}"
+        );
+        assert!(!nested.contains("gamescope "), "{nested}");
     }
 
     /// The full Linux command line of every game, windowed and headless,
