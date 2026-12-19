@@ -6,6 +6,8 @@ All notable changes to this launcher. The format follows
 
 ## Unreleased
 
+## 0.9.1 - 2026-12-19
+
 ### Added
 
 - `--remove-library <folder>` CLI flag (alongside the Remove button on the
