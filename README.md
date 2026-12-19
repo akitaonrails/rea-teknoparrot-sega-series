@@ -103,9 +103,36 @@ are for gamescope on Linux).
 
 ## Gamepad
 
-Triggers are the pedals, the left stick steers, the shoulder buttons shift,
-Y changes the view, B is SEGA Rally 3's handbrake, Start (or A) starts, Back
-inserts a coin. On a wheel, the paddles shift.
+Pads and wheels are read through SDL 3.4.22 (including the Nintendo Switch 2
+Pro Controller over USB). Triggers are the pedals, the left stick steers, the
+shoulder buttons shift, Y changes the view, B is SEGA Rally 3's handbrake,
+Start (or A) starts, Back inserts a coin. On a wheel, the paddles shift.
+
+### Keyboard
+
+SEGA Rally 3, SEGA Racing Classic, Daytona Championship USA, OutRun 2 SP
+Special Tours and Crazy Taxi High Roller also support keyboard driving while
+the game window has focus, with smooth digital-to-analog steering ramp, fast
+counter-steering and auto-centring:
+
+| Key | Cabinet |
+|---|---|
+| `Left` / `Right` or `A` / `D` | Steering |
+| `Up` or `W` | Gas |
+| `Down` or `S` | Brake |
+| `E` / `Q` | Shift up / down |
+| `V` | View change |
+| `Space` | Handbrake (SEGA Rally 3) / Brake boost |
+| `Enter` | Start |
+| `5` | Coin |
+| `I` / `J` / `K` / `L` | Menu D-pad (Up / Left / Down / Right) |
+| `F1` / `F2` | Test / Service |
+
+You can override any keyboard binding in `controls.cfg` alongside `pad_*`
+lines (`key_steer_left`, `key_steer_right`, `key_accel`, `key_brake`,
+`key_dpad_up`, `key_dpad_down`, `key_dpad_left`, `key_dpad_right`, and
+`key_<button>`, for example `key_accel = rshift` or `key_view = c`; `none`
+unbinds an action).
 
 ## Options
 
@@ -156,17 +183,18 @@ Other commands: `--list` (what was found; works while the window is open),
   shakes from side to side when you let go**: SEGA Rally 3 and Daytona
   centre the wheel themselves, 60 times a second and a few hundredths of
   a second late; the cabinets' heavy geared motors damped that, a
-  direct-drive base doesn't, so it rocks from lock to lock at any
-  strength. The launcher now always puts a damper and a little friction
-  under the game's force (stronger on a direct-drive base) and smooths its
-  steps, as Wanszai's arcade wrappers do; with Force feedback on Auto it
-  also plays at 50 % on a direct-drive base. If it still shakes, tell us
-  (with `launcher.log`), and meanwhile raise your base's own damper
-  (Fanatec's NDP, natural damper, in its tuning menu) rather than lowering
-  it, or widen the steering lock: at 270° on a 1080° wheel every degree
-  you turn is four in the game, so the game's centring feels four times
-  as stiff. A wheel feels a little heavier than before: that is the
-  damper.
+  direct-drive base doesn't, so an undamped loop rocks from lock to lock at
+  any strength. The launcher applies 250 Hz software steering-velocity
+  damping directly against the constant-force channel (so damping still works
+  when the OS or wheel driver ignores `SDL_HAPTIC_DAMPER`), ramps the
+  cabinet's 15-step centring force smoothly inside a 3 % centre band, keeps a
+  hardware damper and friction floor active on direct-drive bases, and plays
+  at 50 % strength when Force feedback is set to Auto. If your base still
+  oscillates, tell us (with `launcher.log`), and raise your wheel base's own
+  damper (Fanatec's NDP, natural damper, in its tuning menu) rather than
+  lowering it, or widen the steering lock: at 270° on a 1080° wheel every
+  degree you turn is four in the game, so the game's centring feels four
+  times as stiff.
 - **The pedals do nothing or stop short**: calibrate them in the Controls
   tab; the calibration (`wheel.ini`) feeds the windowsarcadeloader and
   Chihiro games directly and is written out for lindbergh-loader and Flycast.

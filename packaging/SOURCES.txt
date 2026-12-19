@@ -22,9 +22,15 @@ cabextract 1.11 (GPL-3.0), Linux package only: components/bin/cabextract
   https://www.cabextract.org.uk/cabextract-1.11.tar.gz (built from source,
   unmodified; its licence is licenses/cabextract-LICENSE.txt)
 
-SDL 2 (zlib)
-  https://github.com/libsdl-org/SDL (release 2.32.10 on Windows; Debian
-  bookworm's libsdl2 on Linux)
+SDL 3.4.22 (Zlib)
+  https://github.com/libsdl-org/SDL/tree/release-3.4.22 (statically linked into
+  the launcher via sdl3-sys / sdl3-src 3.4.22)
+
+libusb 1.0.30 (LGPL-2.1-or-later), Windows package only: libusb-1.0.dll
+  https://github.com/libusb/libusb/releases/tag/v1.0.30 (built from
+  libusb-1.0.30.tar.bz2 pinned in sdk/packaging/sdl3.pins, unmodified, loaded
+  dynamically by SDL3 via LoadLibrary; its licence is
+  licenses/libusb-COPYING.txt)
 
 lindbergh-loader (CC BY-NC-SA 4.0), Linux package only: components/lindbergh
   https://github.com/lindbergh-loader/lindbergh-loader at commit

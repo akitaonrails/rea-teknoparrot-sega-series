@@ -5,8 +5,8 @@
 #   scripts/package.sh windows   dist/pkg/SegaRacingLauncher-<version>-windows-x86_64.zip
 #
 # Built pieces (sdk/packaging/build-launcher.sh, the release workflow):
-#   linux    dist/linux/sega-launcher, dist/linux/lib/libSDL2-2.0.so.0
-#   windows  target/x86_64-pc-windows-gnu/release/sega-launcher.exe, dist/sdl2/SDL2.dll
+#   linux    dist/linux/sega-launcher (SDL3 statically linked)
+#   windows  target/x86_64-pc-windows-gnu/release/sega-launcher.exe, dist/sdl3/libusb-1.0.dll
 # The components are built or fetched once into dist/components with
 # scripts/build-components.sh (windowsarcadeloader from source with
 # patches/wal, both its launchers; GE-Proton and winetricks by SHA-256;
@@ -47,14 +47,10 @@ copy_wal() { # the launcher's own program of windowsarcadeloader
 if [ "$os" = linux ]; then
 	bin=$root/dist/linux
 	[ -f "$bin/sega-launcher" ] || die "missing $bin/sega-launcher - build it first"
-	[ -f "$bin/lib/libSDL2-2.0.so.0" ] || die "missing $bin/lib/libSDL2-2.0.so.0"
 	"$root/scripts/build-components.sh" "$comps" lindbergh wal runner winetricks cabextract directx flycast xbased assets
 	install -m 755 "$bin/sega-launcher" "$out/sega-launcher"
 	cp "$root/packaging/appimage/sega-launcher.png" "$out/sega-launcher.png"
 	cp "$root/packaging/appimage/sega-launcher.desktop" "$out/sega-launcher.desktop"
-	mkdir -p "$out/lib"
-	cp "$bin"/lib/* "$out/lib/"
-	[ -f "$bin/SDL2-copyright.txt" ] && cp "$bin/SDL2-copyright.txt" "$out/licenses/"
 	copy_wal arcade-launcher
 	cp -r "$comps/runner" "$out/components/runner"
 	install -m 755 "$comps/winetricks" "$out/components/winetricks"
@@ -75,12 +71,10 @@ if [ "$os" = linux ]; then
 else
 	exe=${CARGO_TARGET_DIR:-$root/target}/x86_64-pc-windows-gnu/release/sega-launcher.exe
 	[ -f "$exe" ] || die "missing $exe - run sdk/packaging/build-launcher.sh windows sega-launcher"
-	[ -f "$root/dist/sdl2/SDL2.dll" ] || die "missing dist/sdl2/SDL2.dll"
+	[ -f "$root/dist/sdl3/libusb-1.0.dll" ] || die "missing dist/sdl3/libusb-1.0.dll"
 	"$root/scripts/build-components.sh" "$comps" wal flycast-win xbased-win assets
-	cp "$exe" "$root/dist/sdl2/SDL2.dll" "$out/"
-	for l in "$root"/dist/sdl2/SDL2-*/LICENSE.txt; do
-		cp "$l" "$out/licenses/SDL2-LICENSE.txt"
-	done
+	cp "$exe" "$root/dist/sdl3/libusb-1.0.dll" "$out/"
+	cp "$root/dist/sdl3/libusb-COPYING.txt" "$out/licenses/libusb-COPYING.txt"
 	copy_wal arcade-launcher.exe
 	# Remove WAL profile files with colons (e.g. SegaRally2Resolution-4:3.cfg)
 	# that are illegal filenames on Windows and abort zip extraction (#1).

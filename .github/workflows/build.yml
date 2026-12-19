@@ -20,19 +20,18 @@ permissions:
 
 jobs:
   ci:
-    uses: akitaonrails/rea-launcher-sdk/.github/workflows/launcher-ci.yml@v0.16.0
+    uses: akitaonrails/rea-launcher-sdk/.github/workflows/launcher-ci.yml@v0.17.0
     with:
       concurrency-key: linux
       rust-target: ""
-      apt-packages: libsdl2-dev
+      apt-packages: cmake pkg-config libudev-dev libusb-1.0-0-dev
       shell-syntax: scripts/*.sh sdk/packaging/*.sh sdk/rea-play.sh
       shell-tests: ""
       imports-check: false
 
   # The Windows build: linted for its target and its tests run under Wine,
-  # headless (STANDARDS: Windows code is run, not only linted), with the
-  # pinned SDL2 MinGW package linked in (launcher-ci's extra build comes
-  # after its release build, too late for SDL2's import library). GE-Proton's
+  # headless (STANDARDS: Windows code is run, not only linted), with SDL3
+  # statically linked into rea-launcher-native. GE-Proton's
   # Wine (the Linux package's runner): Ubuntu's Wine 9 doesn't follow the
   # directory junctions the Windows runtime folder uses.
   windows-tests:
@@ -43,19 +42,15 @@ jobs:
       - name: System packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 lld curl
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 cmake lld curl
       - name: Rust
         run: |
           rustup toolchain install stable --profile minimal --component clippy
           rustup default stable
           rustup target add x86_64-pc-windows-gnu
-      - name: SDL2 (pinned MinGW package)
-        run: |
-          sdk/packaging/build-launcher.sh sdl2
-          echo "SDL2_LIB=$(ls -d "$PWD"/dist/sdl2/SDL2-*/x86_64-w64-mingw32)/lib" >> "$GITHUB_ENV"
       - name: Clippy (x86_64-pc-windows-gnu)
         run: |
-          export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=lld -L $SDL2_LIB"
+          export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=lld"
           cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings
       - name: Wine (GE-Proton, pinned)
         run: |
@@ -63,10 +58,10 @@ jobs:
           echo "$RUNNER_TEMP/c/runner/bin" >> "$GITHUB_PATH"
       - name: Tests under Wine
         run: |
-          export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=lld -L $SDL2_LIB"
+          unset DISPLAY WAYLAND_DISPLAY
+          export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=lld"
           export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine
           export WINEPREFIX="$RUNNER_TEMP/wineprefix" WINEDEBUG=-all
-          export WINEPATH="Z:$(printf '%s' "$PWD/dist/sdl2" | tr / '\\')"
           wine --version
           cargo test --workspace --locked --target x86_64-pc-windows-gnu
 
@@ -103,7 +98,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends build-essential pkg-config cmake ninja-build \
-            clang python3 zlib1g-dev git curl ca-certificates xz-utils zip unzip lld libsdl2-dev \
+            clang python3 zlib1g-dev git curl ca-certificates bzip2 xz-utils zip unzip lld \
             gcc-mingw-w64 g++-mingw-w64-x86-64 \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev \
             libxtst-dev libxkbcommon-dev libdrm-dev libgbm-dev libgl-dev libegl-dev libgles-dev \
@@ -127,12 +122,9 @@ jobs:
           "$HOME/.cargo/bin/rustup" target add i686-pc-windows-gnu x86_64-pc-windows-gnu
       - name: Launcher
         run: |
-          # libSDL2 ships in lib/ beside the program, found through its RUNPATH
-          RUSTFLAGS='-C link-arg=-Wl,-rpath,$ORIGIN/lib' cargo build --release --locked -p sega-launcher
-          mkdir -p dist/linux/lib
+          cargo build --release --locked -p sega-launcher
+          mkdir -p dist/linux
           cp target/release/sega-launcher dist/linux/
-          cp -L "$(ldconfig -p | awk '$1 == "libSDL2-2.0.so.0" && /x86-64/ { print $NF; exit }')" dist/linux/lib/
-          cp /usr/share/doc/libsdl2-2.0-0/copyright dist/linux/SDL2-copyright.txt
       - name: Linux package
         env:
           # windowsarcadeloader's launcher with SDL3 inside it
@@ -176,7 +168,7 @@ jobs:
       contents: write
       id-token: write
       attestations: write
-    uses: akitaonrails/rea-launcher-sdk/.github/workflows/launcher-release.yml@v0.16.0
+    uses: akitaonrails/rea-launcher-sdk/.github/workflows/launcher-release.yml@v0.17.0
     with:
       package: sega-launcher
       artifact-pattern: SegaRacingLauncher-*

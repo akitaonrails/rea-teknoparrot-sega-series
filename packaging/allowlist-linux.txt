@@ -3,9 +3,7 @@
 sega-launcher x
 sega-launcher.png
 sega-launcher.desktop
-lib/libSDL2-2.0.so.0
 README.txt
-SDL2-copyright.txt optional
 licenses/*
 components/art/*.jpg
 components/wal/arcade-launcher x

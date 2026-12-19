@@ -7,7 +7,7 @@
 use rea_launcher::hub::HubPaths;
 use rea_launcher::hub::bindings::Bindings;
 use rea_launcher::hub::wheel_map::EmuWheel;
-use rea_launcher::wheel::{Source, WheelProfile, known};
+use rea_launcher::wheel::{KeyMap, Source, WheelProfile, known};
 use rea_launcher_native::feeder::{self, Frame, InputService, Tuning, Wire};
 use sega_core::input::{Button, Cabinet, StickLayout, default_pad_map};
 use sega_core::settings::Settings;
@@ -27,13 +27,36 @@ pub fn bindings(paths: &HubPaths, warn: impl FnOnce(&str)) -> Bindings<Button> {
 }
 
 /// The input thread with the player's pad layout `bindings`; a wheel's
-/// paddles shift. Prefers a saved `wheel.ini` in the data folder when present.
+/// paddles shift. Prefers a saved `wheel.ini` in the data folder when present
+/// and loads any custom `key_*` overrides from `controls.cfg`.
 pub fn service(paths: &HubPaths, bindings: &Bindings<Button>) -> InputService {
-    InputService::start_with_wheel_file(
+    let svc = InputService::start_with_wheel_file(
         bindings.map().clone(),
         Some((Button::GearUp, Button::GearDown)),
         Some(paths.wheel_file()),
-    )
+    );
+    apply_key_overrides(paths, bindings, &svc);
+    svc
+}
+
+/// Applies custom `key_*` lines from `controls.cfg` to `svc` when present.
+pub fn apply_key_overrides(paths: &HubPaths, bindings: &Bindings<Button>, svc: &InputService) {
+    if let Ok(text) = std::fs::read_to_string(paths.controls_file())
+        && let Some(map) = custom_key_map(&text, bindings)
+    {
+        svc.set_key_map(map);
+    }
+}
+
+fn custom_key_map(text: &str, bindings: &Bindings<Button>) -> Option<KeyMap<Button>> {
+    let has_key_line = text.lines().any(|line| {
+        let trimmed = line.trim_start();
+        !trimmed.starts_with('#')
+            && trimmed
+                .split_once('=')
+                .is_some_and(|(k, _)| k.trim().starts_with("key_"))
+    });
+    has_key_line.then(|| KeyMap::from_cfg(text, &KeyMap::defaults(bindings.map())))
 }
 
 /// An `--input-pipe` game's input: one `p1` line per change.
@@ -181,6 +204,30 @@ mod tests {
         assert_eq!(
             wire.encode(&frame),
             format!("p1 {want_buttons:x} 16384 0 0 0 32767 0\n")
+        );
+    }
+
+    #[test]
+    fn controls_cfg_key_overrides_parse_on_top_of_cabinet_defaults() {
+        use rea_launcher::wheel::{Action, Key};
+        let b = Bindings::new(default_pad_map());
+        assert!(custom_key_map("pad_start = start\n", &b).is_none());
+        let map = custom_key_map("key_accel = space\nkey_view = c\n", &b).unwrap();
+        assert_eq!(
+            map.keys_for(Action::Accelerate).keys().collect::<Vec<_>>(),
+            [Key::Space]
+        );
+        assert_eq!(
+            map.keys_for(Action::Press(Button::View))
+                .keys()
+                .collect::<Vec<_>>(),
+            [Key::C]
+        );
+        assert_eq!(
+            map.keys_for(Action::Press(Button::Coin))
+                .keys()
+                .collect::<Vec<_>>(),
+            [Key::Digit5, Key::Backspace]
         );
     }
 }

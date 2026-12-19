@@ -203,3 +203,5 @@ and `librashader.dll`. Its allowlist names each payload file.
 - The Windows build of the launcher on real Windows; Steam Deck; multi-monitor; ultrawide. F355 on real Windows: the hidden master window, the focus going to the game's window, `SetProcessAffinityMask` on a hybrid Intel CPU.
 - Free play in SEGA Rally 3 through `WAL_EUROPAR_FREEPLAY=1` (the race above used a coin).
 - Render sizes above the cabinets' (SEGA Rally 3 at 1920x1080, SEGA Racing Classic and OutRun 2 SP SDX at 4K).
+- Direct-drive software steering-velocity damping (`Shaping::velocity_damping`, 3% centre ramp, 50% minimum damper floor, #6): verified in the 250 Hz delayed cabinet plant model and headless Wine tests; physical check on the Fanatec CSL DD in Daytona Championship USA and SEGA Rally 3 is still pending.
+- SDL 3.4.22 + `libusb 1.0.30` (`initial-d#32`) on a physical Nintendo Switch 2 Pro Controller (`057e:2069`) over USB, and visible desktop gameplay with focus-gated keyboard driving (`initial-d#34`).

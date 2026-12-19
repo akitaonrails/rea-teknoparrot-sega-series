@@ -70,8 +70,8 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 sdk/scripts/launcher-check                     # family rules; every error blocks the commit
 # Windows target (MinGW + LLD, in the gaming distrobox): clippy, and the tests under Wine
 sdk/packaging/build-launcher.sh windows sega-launcher
-CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=lld -L $(ls -d "$PWD"/dist/sdl2/SDL2-*/x86_64-w64-mingw32)/lib" \
-  WINEPATH="Z:$(printf '%s' "$PWD/dist/sdl2" | tr / '\\')" sdk/scripts/wine-test --target x86_64-pc-windows-gnu --locked --workspace
+CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=lld" \
+  sdk/scripts/wine-test --target x86_64-pc-windows-gnu --locked --workspace
 ```
 
 Golden snapshots (`crates/sega-launcher/tests/snapshots/`, the window's in

@@ -6,6 +6,36 @@ All notable changes to this launcher. The format follows
 
 ## Unreleased
 
+### Added
+
+- Focus-gated keyboard driving across SEGA Rally 3, SEGA Racing Classic,
+  Daytona Championship USA, OutRun 2 SP Special Tours, and Crazy Taxi High
+  Roller, with smooth digital-to-analog steering ramp, fast counter-steering,
+  auto-centring, conflict-free `Arrows` + `WASD` arcade defaults, and optional
+  `key_*` overrides in `controls.cfg`
+  ([rea-teknoparrot-initial-d-series#34](https://github.com/akitaonrails/rea-teknoparrot-initial-d-series/issues/34)).
+
+### Changed
+
+- Updated `rea-launcher-sdk` to `v0.17.0`, moving controller and wheel input
+  from dynamically linked SDL2 to statically linked SDL 3.4.22 (`sdl3-sys`)
+  with dynamic `libusb-1.0` loading (`libusb-1.0.dll` 1.0.30 bundled on
+  Windows, system `libusb-1.0.so.0` on Linux) so USB HID gamepads including the
+  Nintendo Switch 2 Pro Controller (`057e:2069`) initialize over USB out of the
+  box
+  ([rea-teknoparrot-initial-d-series#32](https://github.com/akitaonrails/rea-teknoparrot-initial-d-series/issues/32)).
+
+### Fixed
+
+- Direct-drive wheel force feedback oscillation in Daytona Championship USA and
+  SEGA Rally 3: added 250 Hz software steering-velocity damping directly on the
+  constant-force output (stabilising the delayed cabinet centring loop even when
+  the OS or wheel driver ignores `SDL_HAPTIC_DAMPER`), a 3% linear centre ramp
+  so quantised 15-step arcade drive-board bytes cannot chatter across zero, a
+  0.35 hardware damper with a 50% minimum damper floor on direct-drive bases,
+  and live steering-angle wiring into `GameShaper::shape_with_steer`
+  ([#6](https://github.com/akitaonrails/rea-teknoparrot-sega-series/issues/6)).
+
 ## 0.9.1 - 2026-12-19
 
 ### Added
