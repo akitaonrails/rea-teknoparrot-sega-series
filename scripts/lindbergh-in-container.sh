@@ -41,5 +41,10 @@ for p in $pkgs; do cp /usr/share/doc/$p/copyright /out/notices/$p.copyright; don
 } > /out/notices/VERSIONS.txt
 for n in SDL SDL_ttf SDL_image FAudio; do cp "$(ls /work/build-deps/$n/LICENSE* | head -1)" /out/notices/$n-LICENSE.txt; done
 cp /usr/share/common-licenses/LGPL-2 /out/notices/libopenal-LGPL-2.txt
-chown -R "${OWNER:-0:0}" /out
+cp /src/libs/libssl.so.0.9.7 /src/libs/libcrypto.so.0.9.7 /src/libs/libopenal.so.0 /src/LICENSE.md /out/
+src_owner=$(stat -c '%u:%g' /src)
+case $src_owner in
+  65534:* | *:65534) ;;
+  *) chown -R "$src_owner" /out ;;
+esac
 echo DONE

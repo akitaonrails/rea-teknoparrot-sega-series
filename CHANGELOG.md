@@ -6,6 +6,29 @@ All notable changes to this launcher. The format follows
 
 ## Unreleased
 
+### Changed
+
+- Updated `rea-launcher-sdk` to `v0.18.0`.
+
+### Fixed
+
+- Linux / CachyOS / SteamOS / Arch (Lindbergh games such as OutRun 2 SP SDX,
+  [rea-teknoparrot-initial-d-series#49](https://github.com/akitaonrails/rea-teknoparrot-initial-d-series/issues/49)):
+  - Per-game Linux environment variables (`LD_LIBRARY_PATH`, `WINE`, etc.) are
+    now passed inside `bwrap` (`--setenv`) or after `gamescope --` via
+    `CommandLine::argv_with_env` (`rea-launcher-sdk` `v0.18.0`), preventing
+    `cap_sys_nice=eip` (`AT_SECURE=1`) on `/usr/bin/gamescope` or a setuid
+    `bwrap` from stripping `LD_LIBRARY_PATH`.
+  - `scripts/lindbergh-in-container.sh` and `scripts/build-components.sh` now
+    copy `libssl.so.0.9.7`, `libcrypto.so.0.9.7`, `libopenal.so.0` and
+    `LICENSE.md` inside the build container and match `/out` ownership to
+    `stat -c '%u:%g' /src` for rootless Podman compatibility, and
+    `check_components` verifies all required 32-bit Lindbergh runtime libraries.
+- Scrubbed inherited host `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and
+  `FTP_PROXY` variables (`NO_PROXY=*`) on spawned game session commands via
+  `rea_launcher::session::scrub_proxy_env`
+  ([rea-teknoparrot-initial-d-series#48](https://github.com/akitaonrails/rea-teknoparrot-initial-d-series/issues/48)).
+
 ## 0.10.0 - 2026-12-19
 
 ### Added

@@ -89,14 +89,22 @@ impl Input {
     }
 }
 
+const LINDBERGH_FILES: [&str; 5] = [
+    "lindbergh",
+    "lindbergh.so",
+    "libssl.so.0.9.7",
+    "libcrypto.so.0.9.7",
+    "libopenal.so.0",
+];
+
 pub fn check_components(game: &Game, p: &HubPaths) -> Result<()> {
     let c = paths::components(p);
     let windows = Host::current() == Host::Windows;
     let need: Vec<PathBuf> = match game.route {
-        Route::Lindbergh => vec![
-            c.lindbergh.join("lindbergh"),
-            c.lindbergh.join("lindbergh.so"),
-        ],
+        Route::Lindbergh => LINDBERGH_FILES
+            .into_iter()
+            .map(|f| c.lindbergh.join(f))
+            .collect(),
         Route::Wal { .. } if windows => vec![
             c.wal.join("arcade-launcher.exe"),
             c.wal.join("payloads"),
@@ -415,9 +423,9 @@ fn run_once(
 ) -> Result<(Outcome, bool)> {
     let argv = session_argv(&p.plan, libraries, &p.data);
     let mut cmd = Command::new(&argv[0]);
+    rea_launcher::session::scrub_proxy_env(&mut cmd);
     cmd.args(&argv[1..])
         .current_dir(&p.plan.game.cwd)
-        .envs(p.plan.game.env.iter().map(|(k, v)| (k, v)))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .stdin(if p.plan.input_pipe.is_some() {
@@ -425,6 +433,9 @@ fn run_once(
         } else {
             Stdio::null()
         });
+    if Host::current() == Host::Windows {
+        cmd.envs(p.plan.game.env.iter().map(|(k, v)| (k, v)));
+    }
     if Host::current() == Host::Linux && p.components_bin.is_dir() {
         let base = p
             .plan
@@ -739,7 +750,12 @@ fn command_line_for(
         writable: vec![data.to_path_buf()],
         cpus: cpus.map(|set| cpus::taskset_list(&set)),
     }
-    .argv_for(use_gamescope, &plan.game.program, &plan.game.args)
+    .argv_with_env(
+        use_gamescope,
+        &plan.game.env,
+        &plan.game.program,
+        &plan.game.args,
+    )
 }
 
 #[cfg(test)]
@@ -970,6 +986,21 @@ mod watch_tests {
         fs::write(&xbased_bin, b"stub").unwrap();
         assert!(check_components(g, &hub_paths).is_ok());
 
+        let or2sdx = by_slug("or2sdx").unwrap();
+        let lind = hub_paths.components.join("lindbergh");
+        fs::create_dir_all(&lind).unwrap();
+        for f in ["lindbergh", "lindbergh.so"] {
+            fs::write(lind.join(f), b"stub").unwrap();
+        }
+        assert!(
+            check_components(or2sdx, &hub_paths).is_err(),
+            "incomplete lindbergh folder missing libssl.so.0.9.7 must be rejected"
+        );
+        for f in LINDBERGH_FILES {
+            fs::write(lind.join(f), b"stub").unwrap();
+        }
+        assert!(check_components(or2sdx, &hub_paths).is_ok());
+
         let dump = t.path().join("dump/or2sp");
         fs::create_dir_all(&dump).unwrap();
         fs::write(dump.join("outrun2.xbe"), b"xbe").unwrap();
@@ -1061,7 +1092,7 @@ mod tests {
         );
         let s = v.join(" ");
         assert!(s.starts_with("gamescope -w 1280 -h 720 "), "{s}");
-        assert!(s.contains(" -- env ENABLE_GAMESCOPE_WSI=0 DISABLE_GAMESCOPE_WSI=1 bwrap --dev-bind / / --ro-bind-try /lib /lib --ro-bind-try /more /more /c/wal/arcade-launcher run "), "{s}");
+        assert!(s.contains(" -- env ENABLE_GAMESCOPE_WSI=0 DISABLE_GAMESCOPE_WSI=1 bwrap --dev-bind / / --ro-bind-try /lib /lib --ro-bind-try /more /more --setenv W_CACHE /c/dx /c/wal/arcade-launcher run "), "{s}");
         // `--library ~`: the data folder inside it is bound back writable
         let home = command_line(
             &plan,
@@ -1082,7 +1113,7 @@ mod tests {
             command_line(&plan, &[], Path::new("/d"), false, Some(vec![8, 9, 10, 11])).join(" ");
         assert!(
             pinned.contains(
-                " -- env ENABLE_GAMESCOPE_WSI=0 DISABLE_GAMESCOPE_WSI=1 taskset -c 8,9,10,11 /c/wal/arcade-launcher run "
+                " -- env ENABLE_GAMESCOPE_WSI=0 DISABLE_GAMESCOPE_WSI=1 W_CACHE=/c/dx taskset -c 8,9,10,11 /c/wal/arcade-launcher run "
             ),
             "{pinned}"
         );

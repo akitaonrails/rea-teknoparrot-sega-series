@@ -63,20 +63,18 @@ prepare_xbased() {
 for part in $parts; do case $part in
 lindbergh)
   stamp="$LINDBERGH_COMMIT $(cat "$here"/scripts/lindbergh-in-container.sh "$here"/patches/lindbergh/*.patch 2>/dev/null | sha256sum | cut -c1-16)"
-  if [ -f "$out/lindbergh/.stamp" ] && [ "$(cat "$out/lindbergh/.stamp")" = "$stamp" ]; then
+  if [ -f "$out/lindbergh/.stamp" ] && [ -f "$out/lindbergh/libssl.so.0.9.7" ] && [ "$(cat "$out/lindbergh/.stamp")" = "$stamp" ]; then
     echo "lindbergh: up to date ($stamp)"
     continue
   fi
   checkout "$LINDBERGH_REPO" "$LINDBERGH_COMMIT" "$work/lindbergh-loader"
   for p in "$here"/patches/lindbergh/*.patch; do [ -f "$p" ] && git -C "$work/lindbergh-loader" apply "$p"; done
   engine=$(command -v docker || command -v podman) || { echo "lindbergh: needs docker or podman" >&2; exit 1; }
-  rm -rf "$out/lindbergh"; mkdir -p "$out/lindbergh"
+  rm -rf "$out/lindbergh" 2>/dev/null || "$engine" run --rm -v "$out:/parent" ubuntu:22.04 rm -rf /parent/lindbergh
+  mkdir -p "$out/lindbergh"
   "$engine" run --rm -v "$work/lindbergh-loader:/src:ro" -v "$out/lindbergh:/out" \
-    -v "$here/scripts/lindbergh-in-container.sh:/build.sh:ro" -e OWNER="$(id -u):$(id -g)" \
+    -v "$here/scripts/lindbergh-in-container.sh:/build.sh:ro" \
     ubuntu:22.04 sh /build.sh
-  cp "$work/lindbergh-loader/libs/libssl.so.0.9.7" "$work/lindbergh-loader/libs/libcrypto.so.0.9.7" \
-     "$work/lindbergh-loader/libs/libopenal.so.0" "$out/lindbergh/"
-  cp "$work/lindbergh-loader/LICENSE.md" "$out/lindbergh/LICENSE.md"
   f=$(fetch openssl-license "$work/openssl")
   cp "$f" "$out/lindbergh/notices/OpenSSL-0.9.7-LICENSE.txt"
   echo "$stamp" > "$out/lindbergh/.stamp"
