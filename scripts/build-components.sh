@@ -9,7 +9,7 @@
 #               wal-loader), every Windows target linked with LLD (needs Rust with the
 #               i686/x86_64-pc-windows-gnu targets, MinGW and LLD); not rebuilt while its commit,
 #               its patches and this list are unchanged
-#   runner/     GE-Proton 11-17
+#   runner/     GE-Proton 11-19
 # (every download: packaging/components.pins, fetched and checked by sdk/packaging/pins.sh)
 #   winetricks  pinned, checked by SHA-256 (windowsarcadeloader installs native XAudio with it)
 #   bin/        cabextract 1.11 (GPL-3.0), so winetricks' xact verb works on SteamOS / Linux
@@ -39,7 +39,7 @@ XBASED_REPO=https://github.com/crazyriddler/xbased
 XBASED_COMMIT=726d76e026f5cb64ab656ba5bece5db219026282
 ZLIB_REPO=https://github.com/madler/zlib
 ZLIB_COMMIT=51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf
-RUNNER=GE-Proton11-17-x86_64
+RUNNER=GE-Proton11-19-x86_64
 # the downloads, checked by SHA-256 (packaging/components.pins)
 . "$here/sdk/packaging/pins.sh"
 fetch() { # pin dir: the file's path
