@@ -6,6 +6,8 @@ All notable changes to this launcher. The format follows
 
 ## Unreleased
 
+## 0.10.2 - 2026-12-21
+
 ### Changed
 
 - Updated the bundled Linux Wine runner (`GE-Proton`) from `GE-Proton11-17` to

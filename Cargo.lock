@@ -2111,7 +2111,7 @@ dependencies = [
 
 [[package]]
 name = "sega-core"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "rea-launcher",
  "tempfile",
@@ -2119,7 +2119,7 @@ dependencies = [
 
 [[package]]
 name = "sega-launcher"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "anyhow",
  "eframe",
