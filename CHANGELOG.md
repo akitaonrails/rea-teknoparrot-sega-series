@@ -6,6 +6,18 @@ All notable changes to this launcher. The format follows
 
 ## Unreleased
 
+### Changed
+
+- Updated `rea-launcher-sdk` to `v0.19.0`.
+
+### Fixed
+
+- Windows: DirectInput wheels (such as the Moza R3) are found again and get
+  DirectInput force feedback. Since `0.10.0` (`rea-launcher-sdk` `v0.17.0`) the
+  Windows build's SDL3 had no DirectInput8 joystick or haptic backend, so such a
+  wheel showed "No controller found"
+  ([rea-teknoparrot-initial-d-series#53](https://github.com/akitaonrails/rea-teknoparrot-initial-d-series/issues/53)).
+
 ## 0.10.2 - 2026-12-21
 
 ### Changed
