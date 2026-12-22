@@ -23,7 +23,7 @@ use rea_launcher_ui::hub::{
     HubTheme, HubWords, Note, Reporter, Scanner, Session, WheelCapture,
 };
 use sega_core::catalog::{self, GAMES, Game, Host, Route};
-use sega_core::input::{Button, default_pad_map};
+use sega_core::input::{Button, UNBOUND, default_pad_map};
 use sega_core::settings::{self, Settings};
 
 use crate::paths;
@@ -143,7 +143,7 @@ impl Sega {
             cache: HashCache::default(),
             input,
             pad: PadNav::default(),
-            bindings: Bindings::new(default_pad_map()),
+            bindings: Bindings::with_unbound(default_pad_map(), UNBOUND),
             wheel_rebind: None,
             #[cfg(test)]
             fake: tests::Fake::default(),

@@ -6,6 +6,16 @@ All notable changes to this launcher. The format follows
 
 ## Unreleased
 
+### Added
+
+- The Controls page lists the cabinet's **Operator test menu** and **Service**
+  buttons (no default pad button), so they can go on a spare pad button, a
+  wheel button or a USB button box. They reach OutRun 2 SP Special Tours,
+  Crazy Taxi High Roller and SEGA Racing Classic; SEGA Rally 3 and Daytona
+  Championship USA have no Test or Service input in windowsarcadeloader, and
+  OutRun 2 SP SDX and F355 Challenge 2 read the controllers themselves
+  ([rea-teknoparrot-initial-d-series#54](https://github.com/akitaonrails/rea-teknoparrot-initial-d-series/issues/54)).
+
 ### Changed
 
 - Updated `rea-launcher-sdk` to `v0.19.0`.

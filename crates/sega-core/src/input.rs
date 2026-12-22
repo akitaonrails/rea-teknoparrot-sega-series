@@ -69,6 +69,21 @@ impl Control for Button {
     }
 }
 
+/// The cabinet buttons the Controls page lists without a default pad input
+/// (`Bindings::with_unbound`), so a player can put the operator Test and
+/// Service buttons on a wheel button, a button box or a spare pad input.
+///
+/// They reach the games that read the launcher's input thread, as the
+/// stick's `TEST` / `SERVICE` bits ([`Cabinet::buttons`]): the Chihiro pair
+/// in xbased (`patches/xbased`: the JVS test and service switches) and SEGA
+/// Racing Classic in windowsarcadeloader (the JVS board's switches and the
+/// main board's push switches). SEGA Rally 3's I/O board (`happ.rs`, the
+/// `rally3` board) and Daytona's DirectInput board have no Test or Service
+/// input at the pinned windowsarcadeloader, so those two ignore them; OutRun
+/// 2 SP SDX (lindbergh-loader) and F355 Challenge 2 (Flycast) read the
+/// devices themselves and keep their own keys (lindbergh-loader: T and S).
+pub const UNBOUND: &[Button] = &[Button::Test, Button::Service];
+
 /// The pad layout a player gets before changing anything: triggers for the
 /// pedals, the left stick steers, shoulders shift, Y changes the view, B
 /// pulls the handbrake.

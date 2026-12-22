@@ -354,7 +354,10 @@ fn the_controls_page_shows_the_pad_layout_and_the_live_controls() {
     };
     snap.controls.steer = -0.5;
     snap.controls.buttons = Button::View.bit();
-    let bindings = Bindings::new(sega_core::input::default_pad_map());
+    let bindings = Bindings::with_unbound(
+        sega_core::input::default_pad_map(),
+        sega_core::input::UNBOUND,
+    );
     let v = controls_view(&snap, &bindings, None);
     assert_eq!(v.devices[0].name, "Test Wheel");
     assert!(
@@ -362,6 +365,13 @@ fn the_controls_page_shows_the_pad_layout_and_the_live_controls() {
         "{:?}",
         v.layout
     );
+    for row in ["Operator test menu", "Service"] {
+        assert!(
+            v.layout.contains(&(row.into(), "-".into())),
+            "{row}: {:?}",
+            v.layout
+        );
+    }
     assert!(v.buttons.iter().any(|b| b.key == "view" && b.pressed));
     assert!(v.buttons.iter().any(|b| b.key == "start" && !b.pressed));
 }
@@ -672,6 +682,68 @@ fn the_controls_page_tests_the_pad_and_saves_a_changed_button() {
     assert!(text.contains("pad_accel = b"), "{text}");
     let next = crate::input::bindings(&paths, |w| panic!("{w}"));
     assert_eq!(next.layout()[1], ("Gas".to_string(), "B".to_string()));
+}
+
+/// rea-teknoparrot-initial-d-series#54: the cabinet's Test and Service
+/// buttons have no default pad input but get their own rows, and a binding
+/// made there reaches the stick line xbased and windowsarcadeloader read.
+#[test]
+fn test_and_service_get_rows_and_a_binding_reaches_the_cabinet_stick() {
+    use crate::input::Stick;
+    use rea_launcher::wheel::{PadInput, PadSettings, PadState, read_pad};
+    use rea_launcher_native::feeder::{Frame, Wire};
+    use sega_core::input::{Cabinet, StickLayout};
+
+    let t = tempfile::tempdir().unwrap();
+    let mut h = hub(t.path(), SIZE_720, true);
+    open_tab(&mut h, Tab::Controls);
+    h.run_steps(2);
+    assert!(says(&h, "Operator test menu: -. Change"));
+    assert!(says(&h, "Service: -. Change"));
+
+    for (row, input) in [
+        ("Operator test menu: -. Change", PadInput::X),
+        ("Service: -. Change", PadInput::RightStick),
+    ] {
+        click_button(&mut h, row);
+        h.state_mut().backend_mut().fake.snapshot = Some(Snapshot {
+            held: Some(input),
+            ..Snapshot::default()
+        });
+        h.run_steps(2);
+        h.state_mut().backend_mut().fake.snapshot = Some(Snapshot::default());
+        h.run_steps(2);
+    }
+    let paths = paths_in(t.path());
+    let text = std::fs::read_to_string(paths.controls_file()).unwrap();
+    assert!(text.contains("pad_test = x"), "{text}");
+    assert!(text.contains("pad_service = r3"), "{text}");
+
+    // what the next start's input thread reads the pad with
+    let next = crate::input::bindings(&paths, |w| panic!("{w}"));
+    let settings = PadSettings::new(next.map().clone());
+    let pad = PadState {
+        x: true,
+        right_stick: true,
+        ..PadState::default()
+    };
+    let controls = read_pad(&settings, &pad, None);
+    assert_ne!(controls.buttons & Button::Test.bit(), 0);
+    assert_ne!(controls.buttons & Button::Service.bit(), 0);
+    let frame = Frame {
+        controls,
+        ..Frame::default()
+    };
+    let want = rea_launcher::wal::button::TEST | rea_launcher::wal::button::SERVICE;
+    // the Chihiro pair (xbased) and SEGA Racing Classic (first gear held)
+    let mut chihiro = Stick(Cabinet::new(StickLayout::Chihiro));
+    assert_eq!(chihiro.encode(&frame), format!("p1 {want:x} 0 0 0 0 0 0\n"));
+    let mut src = Stick(Cabinet::new(StickLayout::HPattern4));
+    let gear1 = rea_launcher::wal::button::B1;
+    assert_eq!(
+        src.encode(&frame),
+        format!("p1 {:x} 0 0 0 0 0 0\n", want | gear1)
+    );
 }
 
 #[test]

@@ -9,20 +9,21 @@ use rea_launcher::hub::bindings::Bindings;
 use rea_launcher::hub::wheel_map::EmuWheel;
 use rea_launcher::wheel::{KeyMap, Source, WheelProfile, known};
 use rea_launcher_native::feeder::{self, Frame, InputService, Tuning, Wire};
-use sega_core::input::{Button, Cabinet, StickLayout, default_pad_map};
+use sega_core::input::{Button, Cabinet, StickLayout, UNBOUND, default_pad_map};
 use sega_core::settings::Settings;
 
-/// The player's pad layout: the cabinets', with the changes saved in the
-/// data folder's `controls.cfg`. A file that can't be read leaves the
+/// The player's pad layout: the cabinets', plus the unbound Test and Service
+/// rows ([`UNBOUND`]), with the changes saved in the data folder's
+/// `controls.cfg`. A file that can't be read leaves the
 /// cabinets' layout, and `warn` hears why.
 pub fn bindings(paths: &HubPaths, warn: impl FnOnce(&str)) -> Bindings<Button> {
     let file = paths.controls_file();
-    Bindings::load(&file, default_pad_map()).unwrap_or_else(|e| {
+    Bindings::load_with_unbound(&file, default_pad_map(), UNBOUND).unwrap_or_else(|e| {
         warn(&format!(
             "{}: {e}; the default pad layout is used",
             file.display()
         ));
-        Bindings::new(default_pad_map())
+        Bindings::with_unbound(default_pad_map(), UNBOUND)
     })
 }
 
@@ -210,7 +211,7 @@ mod tests {
     #[test]
     fn controls_cfg_key_overrides_parse_on_top_of_cabinet_defaults() {
         use rea_launcher::wheel::{Action, Key};
-        let b = Bindings::new(default_pad_map());
+        let b = Bindings::with_unbound(default_pad_map(), UNBOUND);
         assert!(custom_key_map("pad_start = start\n", &b).is_none());
         let map = custom_key_map("key_accel = space\nkey_view = c\n", &b).unwrap();
         assert_eq!(

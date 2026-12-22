@@ -15,6 +15,8 @@ Window
         Button label="Handbrake: B. Change" [322 480 546 507]
         Button label="Start: A / START. Change" [322 511 546 538]
         Button label="Insert coin: BACK. Change" [322 542 546 569]
+        Button label="Operator test menu: -. Change" [322 573 546 600]
+        Button label="Service: -. Change" [322 604 546 631]
         Button label="Reset" [426 664 559 707]
         Meter label="Steering" value="0%" level=0
         Meter label="Gas" value="0%" level=0
@@ -51,6 +53,8 @@ Window
         Button label="Handbrake: B. Change" [322 480 546 507]
         Button label="Start: A / START. Change" [322 511 546 538]
         Button label="Insert coin: BACK. Change" [322 542 546 569]
+        Button label="Operator test menu: -. Change" [322 573 546 600]
+        Button label="Service: -. Change" [322 604 546 631]
         Button label="Reset" [426 664 559 707]
         Meter label="Steering" value="-50%" level=-50
         Meter label="Gas" value="25%" level=25
@@ -87,6 +91,8 @@ Window
         Button label="Handbrake: B. Change" [322 480 546 507]
         Button label="Start: A / START. Change" [322 511 546 538]
         Button label="Insert coin: BACK. Change" [322 542 546 569]
+        Button label="Operator test menu: -. Change" [322 573 546 600]
+        Button label="Service: -. Change" [322 604 546 631]
         Button label="Reset" [426 664 559 707]
         Meter label="Steering" value="0%" level=0
         Meter label="Gas" value="0%" level=0

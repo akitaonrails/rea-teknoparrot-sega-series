@@ -199,6 +199,7 @@ and `librashader.dll`. Its allowlist names each payload file.
 - F355 Challenge 2 played with controls: a pad (Flycast's own layout, read by the master board off screen) and the keyboard (the slave forwards it); wheels aren't mapped for Flycast yet. A visible window and closing it.
 
 - OutRun 2 SP SDX with a wheel: the launcher writes the wheel's SDL GUID and axes into lindbergh-loader's `controls.ini` (steering on the guessed axis, pedals by where they rest, `_INVERTED` when they rest at the top); not tried on hardware.
+- The Controls page's Test and Service rows (SDK v0.19.0, initial-d#54) in a real game: a pad or wheel button bound there opening the test menu of OutRun 2 SP Special Tours / Crazy Taxi High Roller (xbased's JVS switches) and SEGA Racing Classic (JVS board and main-board push switches); only the stick line is tested headless. Also a DirectInput wheel (Moza R3) found by the Windows build again (initial-d#53).
 - Any wheel on hardware: steering lock, force feedback direction and strength, pedals on a second USB device (the owner's wheel).
 - The Windows build of the launcher on real Windows; Steam Deck; multi-monitor; ultrawide. F355 on real Windows: the hidden master window, the focus going to the game's window, `SetProcessAffinityMask` on a hybrid Intel CPU.
 - Free play in SEGA Rally 3 through `WAL_EUROPAR_FREEPLAY=1` (the race above used a coin).

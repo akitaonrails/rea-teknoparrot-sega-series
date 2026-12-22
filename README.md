@@ -108,6 +108,17 @@ Pro Controller over USB). Triggers are the pedals, the left stick steers, the
 shoulder buttons shift, Y changes the view, B is SEGA Rally 3's handbrake,
 Start (or A) starts, Back inserts a coin. On a wheel, the paddles shift.
 
+The cabinet's **Operator test menu** and **Service** buttons have no pad
+button by default (the keyboard has them on `F1` / `F2`). The Controls page
+lists them with `-`: click **Change** beside one to put it on a spare pad
+button, a wheel button or a USB button box. They reach the games the launcher
+feeds through its input pipe and whose cabinet has those switches: OutRun 2
+SP Special Tours and Crazy Taxi High Roller (xbased) and SEGA Racing Classic.
+SEGA Rally 3 and Daytona Championship USA ignore them (their emulated I/O
+boards in windowsarcadeloader have no Test or Service input), and OutRun 2 SP
+SDX and F355 Challenge 2 read the controllers themselves (OutRun 2 SP SDX:
+`T` and `S` on the keyboard).
+
 ### Keyboard
 
 SEGA Rally 3, SEGA Racing Classic, Daytona Championship USA, OutRun 2 SP
