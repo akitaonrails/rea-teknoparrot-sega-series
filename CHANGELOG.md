@@ -6,6 +6,26 @@ All notable changes to this launcher. The format follows
 
 ## Unreleased
 
+### Fixed
+
+- Windows (`patches/wal/0010`): embedded PE `VS_VERSION_INFO` version resources
+  in all bundled `windowsarcadeloader` executables and payload DLLs
+  (`arcade-launcher.exe`, `wal-loader.exe`, `wal_europar.dll`,
+  `wal_ringedge.dll`, `wal_segashell.dll`) plus `asInvoker` manifests on the
+  loader executables, and documented how to keep and verify the unsigned Windows
+  `.zip` in Chrome and Brave (`chrome://downloads`, `brave://downloads`,
+  `gh release download`, `SHA256SUMS`, `gh attestation verify`)
+  ([#15](https://github.com/akitaonrails/rea-teknoparrot-sega-series/issues/15)).
+- Windows (`patches/wal/0010`): enabled Per-Monitor V2 DPI awareness before
+  payload window creation so Windows display scaling (125%, 150%, 200%) does
+  not shrink the effective render buffer, redirected RingEdge OpenGL
+  `glBindFramebuffer(GL_FRAMEBUFFER, 0)` binds to the supersampled offscreen
+  framebuffer when `WAL_RINGEDGE_GL_SCALE` is active, and stripped
+  `FILE_FLAG_NO_BUFFERING` on redirected cabinet file opens so 512-byte file
+  I/O succeeds on native 4Kn (4096-byte logical sector) NVMe SSDs
+  ([rea-teknoparrot-initial-d-series#52](https://github.com/akitaonrails/rea-teknoparrot-initial-d-series/issues/52),
+  [rea-teknoparrot-initial-d-series#55](https://github.com/akitaonrails/rea-teknoparrot-initial-d-series/issues/55)).
+
 ## 0.11.0 - 2026-12-22
 
 ### Added

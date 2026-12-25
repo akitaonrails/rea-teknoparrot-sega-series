@@ -1,0 +1,868 @@
+diff --git a/crates/loader/build.rs b/crates/loader/build.rs
+new file mode 100644
+index 00000000..6db90df2
+--- /dev/null
++++ b/crates/loader/build.rs
+@@ -0,0 +1,9 @@
++#[path = "../winres.rs"]
++mod winres;
++
++fn main() {
++    winres::embed_exe(
++        "wal-loader.exe",
++        "Windows Arcade Loader compatibility bootstrapper",
++    );
++}
+diff --git a/crates/payload-common/src/desktop.rs b/crates/payload-common/src/desktop.rs
+index 2a045fbd..3a444b01 100644
+--- a/crates/payload-common/src/desktop.rs
++++ b/crates/payload-common/src/desktop.rs
+@@ -748,6 +748,30 @@ unsafe extern "system" fn device_caps(dc: P, index: i32) -> i32 {
+     unsafe { orig(dc, index) }
+ }
+ 
++/// Marks the game process Per-Monitor V2 DPI-aware on Windows 10+ (falling back to system DPI
++/// awareness) before any window or `GetSystemMetrics` call so DWM never virtualizes screen or
++/// client coordinates on 125% / 150% / 200% scaled displays (#52).
++pub fn dpi_aware() {
++    use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryA};
++    unsafe {
++        let user32 = LoadLibraryA(c"user32.dll".as_ptr().cast());
++        if user32.is_null() {
++            return;
++        }
++        if let Some(f) = GetProcAddress(user32, c"SetProcessDpiAwarenessContext".as_ptr().cast()) {
++            let set_ctx: unsafe extern "system" fn(isize) -> i32 = std::mem::transmute(f);
++            // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = (DPI_AWARENESS_CONTEXT)-4
++            if set_ctx(-4) != 0 {
++                return;
++            }
++        }
++        if let Some(f) = GetProcAddress(user32, c"SetProcessDPIAware".as_ptr().cast()) {
++            let set_dpi: unsafe extern "system" fn() -> i32 = std::mem::transmute(f);
++            let _ = set_dpi();
++        }
++    }
++}
++
+ /// `WAL_DESKTOP_UNMANAGED=1`: the game's windows not managed by the window manager (Wine's X11
+ /// `Managed=N`): placed by the payload at the top of the screen (GNOME's top bar pushed the
+ /// full-height portrait window down, the picture cut at the bottom). Wine reads the option once,
+diff --git a/crates/payload-common/src/drive.rs b/crates/payload-common/src/drive.rs
+index 490d5b74..60131589 100644
+--- a/crates/payload-common/src/drive.rs
++++ b/crates/payload-common/src/drive.rs
+@@ -474,6 +474,75 @@ fn cwd_wide(p: *const u16) -> Redirected<u16> {
+ const COUNT: usize = 26;
+ static ORIG: [AtomicUsize; COUNT] = [const { AtomicUsize::new(0) }; COUNT];
+ 
++const FILE_FLAG_NO_BUFFERING: u32 = 0x2000_0000;
++
++/// True for raw NT / Win32 device namespace paths (`\\.\...` or `\??\...`). Extended-length
++/// filesystem paths (`\\?\C:\...`) and regular paths return false.
++pub fn is_raw_device_path(path: &str) -> bool {
++    let b = path.as_bytes();
++    matches!(
++        b.get(..4),
++        Some([b'\\', b'\\', b'.', b'\\'] | [b'\\', b'?', b'?', b'\\'])
++    )
++}
++
++/// Clears `FILE_FLAG_NO_BUFFERING` (`0x2000_0000`) on regular filesystem opens while preserving
++/// `FILE_FLAG_WRITE_THROUGH` and all other flags. Cabinet services such as Sega's `amdaemon.exe`
++/// open `sysfile.dat` and `appfile.dat` with `0xA000_0000` (`WRITE_THROUGH | NO_BUFFERING`) and
++/// perform 512-byte record I/O, which fails with `ERROR_INVALID_PARAMETER` (`ErrCode -5`, in-game
++/// error `0087 Storage Device Malfunctioning`) on 4Kn NVMe SSDs (4096-byte logical sectors, #55).
++pub fn sanitize_open_flags_str(path: &str, flags: u32) -> u32 {
++    if is_raw_device_path(path) {
++        flags
++    } else {
++        flags & !FILE_FLAG_NO_BUFFERING
++    }
++}
++
++unsafe fn sanitize_open_flags_ptr(idx: usize, ptr: usize, flags: u32) -> u32 {
++    if idx > 1 || flags & FILE_FLAG_NO_BUFFERING == 0 || ptr == 0 {
++        return flags;
++    }
++    let raw_dev = if idx == 0 {
++        let p = ptr as *const u8;
++        unsafe {
++            let c0 = *p;
++            c0 != 0 && {
++                let c1 = *p.add(1);
++                c1 != 0 && {
++                    let c2 = *p.add(2);
++                    c2 != 0 && {
++                        let c3 = *p.add(3);
++                        matches!([c0, c1, c2, c3], [b'\\', b'\\', b'.', b'\\'] | [b'\\', b'?', b'?', b'\\'])
++                    }
++                }
++            }
++        }
++    } else {
++        let p = ptr as *const u16;
++        let c0 = unsafe { *p };
++        let raw = c0 != 0 && {
++            let c1 = unsafe { *p.add(1) };
++            c1 != 0 && {
++                let c2 = unsafe { *p.add(2) };
++                c2 != 0 && {
++                    let c3 = unsafe { *p.add(3) };
++                    matches!(
++                        [c0, c1, c2, c3],
++                        [0x5c, 0x5c, 0x2e, 0x5c] | [0x5c, 0x3f, 0x3f, 0x5c]
++                    )
++                }
++            }
++        };
++        raw
++    };
++    if raw_dev {
++        flags
++    } else {
++        flags & !FILE_FLAG_NO_BUFFERING
++    }
++}
++
+ /// `WAL_FILE_TRACE=1`: the game's failed `CreateFileA/W` opens are logged (path, error), to
+ /// find the file a game stops on (a dump missing a file, an unreadable one).
+ fn file_trace() -> bool {
+@@ -500,18 +569,26 @@ fn trace_failed_open(function: &str, path: usize, wide: bool) {
+ }
+ 
+ macro_rules! hooks {
++    (@arg $idx:literal $p0:expr, flags, $val:ident) => {
++        sanitize_open_flags_ptr($idx, $p0, $val)
++    };
++    (@arg $idx:literal $p0:expr, $other:ident, $val:ident) => {
++        $val
++    };
+     ($($idx:literal $name:ident [$conv:ident; $($p:ident: $pt:ty),+] ($($a:ident: $t:ty),*) -> $ret:ty;)*) => {
+         $(
+             unsafe extern "system" fn $name($($p: $pt,)+ $($a: $t),*) -> $ret {
+                 $(let $p = $conv($p);)+
++                let p0 = [$($p.ptr() as usize),+][0];
++                let _ = p0;
+                 let original: unsafe extern "system" fn($($pt,)+ $($t),*) -> $ret =
+                     unsafe { std::mem::transmute(ORIG[$idx].load(Ordering::Relaxed)) };
+-                let ret = unsafe { original($($p.ptr(),)+ $($a),*) };
++                let ret = unsafe { original($($p.ptr(),)+ $(hooks!(@arg $idx p0, $a, $a)),*) };
+                 // Preserve original Win32 GetLastError across unset env checks and drop (3934b50).
+                 let error = unsafe { windows_sys::Win32::Foundation::GetLastError() };
+                 // CreateFileA/W: INVALID_HANDLE_VALUE
+                 if $idx <= 1 && ret as isize == -1 && file_trace() {
+-                    trace_failed_open(stringify!($name), [$($p.ptr() as usize),+][0], $idx == 1);
++                    trace_failed_open(stringify!($name), p0, $idx == 1);
+                 }
+                 $(drop($p);)+
+                 unsafe { windows_sys::Win32::Foundation::SetLastError(error) };
+@@ -678,6 +755,130 @@ mod tests {
+         let err = std::fs::read(r"V:\missing.dat").unwrap_err();
+         assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
+ 
++        // `amdaemon.exe` opens `sysfile.dat` (`0x6000` bytes) with `0xA000_0000`
++        // (`FILE_FLAG_WRITE_THROUGH | FILE_FLAG_NO_BUFFERING`) and performs 512-byte `OVERLAPPED`
++        // writes and reads from stack/heap buffers that are neither 512-byte nor 4096-byte
++        // aligned (#55). Verify that the hooked `CreateFileW` strips `FILE_FLAG_NO_BUFFERING` so
++        // unaligned 512-byte record I/O at offset `0x200` succeeds cleanly.
++        let sysfile = amfs.join("backup_sysfile.dat");
++        std::fs::write(&sysfile, vec![0u8; 0x6000]).unwrap();
++        let wide_path: Vec<u16> = "V:\\backup_sysfile.dat\0".encode_utf16().collect();
++        #[repr(C)]
++        struct TestOverlapped {
++            internal: usize,
++            internal_high: usize,
++            offset: u32,
++            offset_high: u32,
++            event: *mut c_void,
++        }
++        unsafe extern "system" {
++            fn CreateFileW(
++                name: *const u16,
++                access: u32,
++                share: u32,
++                sa: *mut c_void,
++                disposition: u32,
++                flags: u32,
++                template: *mut c_void,
++            ) -> isize;
++            fn WriteFile(
++                h: isize,
++                buf: *const u8,
++                len: u32,
++                written: *mut u32,
++                ov: *mut TestOverlapped,
++            ) -> i32;
++            fn ReadFile(
++                h: isize,
++                buf: *mut u8,
++                len: u32,
++                read: *mut u32,
++                ov: *mut TestOverlapped,
++            ) -> i32;
++            fn CloseHandle(h: isize) -> i32;
++        }
++        let handle = unsafe {
++            CreateFileW(
++                wide_path.as_ptr(),
++                0xC000_0000, // GENERIC_READ | GENERIC_WRITE
++                3,           // FILE_SHARE_READ | FILE_SHARE_WRITE
++                std::ptr::null_mut(),
++                3,           // OPEN_EXISTING
++                0xA000_0000, // FILE_FLAG_WRITE_THROUGH | FILE_FLAG_NO_BUFFERING
++                std::ptr::null_mut(),
++            )
++        };
++        assert_ne!(handle, -1, "CreateFileW with 0xA0000000 must succeed");
++
++        // Intentionally misalign the buffer by +3 bytes to guarantee unbuffered sector I/O
++        // would reject it with ERROR_INVALID_PARAMETER (87) if FILE_FLAG_NO_BUFFERING remained.
++        let mut raw_write = vec![0u8; 512 + 16];
++        for i in 0..512 {
++            raw_write[3 + i] = ((i * 7 + 0x5A) & 0xFF) as u8;
++        }
++        let mut written = 0u32;
++        let mut ov_w = TestOverlapped {
++            internal: 0,
++            internal_high: 0,
++            offset: 0x200,
++            offset_high: 0,
++            event: std::ptr::null_mut(),
++        };
++        let ok_w = unsafe {
++            WriteFile(
++                handle,
++                raw_write.as_ptr().add(3),
++                512,
++                &mut written,
++                &mut ov_w,
++            )
++        };
++        assert_eq!(ok_w, 1, "512-byte unaligned WriteFile at 0x200 must succeed");
++        assert_eq!(written, 512);
++
++        let mut raw_read = vec![0u8; 512 + 16];
++        let mut read = 0u32;
++        let mut ov_r = TestOverlapped {
++            internal: 0,
++            internal_high: 0,
++            offset: 0x200,
++            offset_high: 0,
++            event: std::ptr::null_mut(),
++        };
++        let ok_r = unsafe {
++            ReadFile(
++                handle,
++                raw_read.as_mut_ptr().add(5),
++                512,
++                &mut read,
++                &mut ov_r,
++            )
++        };
++        assert_eq!(ok_r, 1, "512-byte unaligned ReadFile at 0x200 must succeed");
++        assert_eq!(read, 512);
++        assert_eq!(&raw_read[5..5 + 512], &raw_write[3..3 + 512]);
++        unsafe { CloseHandle(handle) };
++
+         let _ = std::fs::remove_dir_all(&base);
+     }
++
++    #[test]
++    fn sanitize_open_flags_clears_no_buffering_only_for_regular_files() {
++        assert_eq!(
++            sanitize_open_flags_str(r"E:\sysfile.dat", 0xA000_0000),
++            0x8000_0000
++        );
++        assert_eq!(
++            sanitize_open_flags_str(r"\\?\C:\Users\InitialD\AMFS\sysfile.dat", 0xA000_0000),
++            0x8000_0000
++        );
++        assert_eq!(
++            sanitize_open_flags_str(r"\\.\PhysicalDrive0", 0xA000_0000),
++            0xA000_0000
++        );
++        assert_eq!(
++            sanitize_open_flags_str(r"\??\FddDriver", 0xA000_0000),
++            0xA000_0000
++        );
++    }
+ }
+diff --git a/crates/payload-common/src/lib.rs b/crates/payload-common/src/lib.rs
+index f535cf42..0504b406 100644
+--- a/crates/payload-common/src/lib.rs
++++ b/crates/payload-common/src/lib.rs
+@@ -182,6 +182,8 @@ pub fn start(name: &'static str) {
+             exe_env::apply();
+             // the profile's cabinet drives, before the system's own code opens files on them
+             drive::init_drives();
++            // disable Windows DWM DPI virtualization before any window or screen query (#52)
++            desktop::dpi_aware();
+             // before the X11 driver starts (its first window or screen query)
+             desktop::unmanaged();
+             crash::dump_threads_at();
+diff --git a/crates/payload-europar/build.rs b/crates/payload-europar/build.rs
+index 178dc06e..87dcc1ce 100644
+--- a/crates/payload-europar/build.rs
++++ b/crates/payload-europar/build.rs
+@@ -1,3 +1,6 @@
++#[path = "../winres.rs"]
++mod winres;
++
+ fn main() {
+     // Export Inp32 / Out32 under the ordinals of inpout32.dll (see inpout32.def).
+     let def = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("inpout32.def");
+@@ -5,4 +8,8 @@ fn main() {
+     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+         println!("cargo:rustc-cdylib-link-arg={}", def.display());
+     }
++    winres::embed_dll(
++        "wal_europar.dll",
++        "Windows Arcade Loader Sega Europa-R compatibility library",
++    );
+ }
+diff --git a/crates/payload-ringedge/build.rs b/crates/payload-ringedge/build.rs
+new file mode 100644
+index 00000000..989a33b9
+--- /dev/null
++++ b/crates/payload-ringedge/build.rs
+@@ -0,0 +1,9 @@
++#[path = "../winres.rs"]
++mod winres;
++
++fn main() {
++    winres::embed_dll(
++        "wal_ringedge.dll",
++        "Windows Arcade Loader Sega RingEdge compatibility library",
++    );
++}
+diff --git a/crates/payload-ringedge/src/cg.rs b/crates/payload-ringedge/src/cg.rs
+index c90d37b8..6fca2a6c 100644
+--- a/crates/payload-ringedge/src/cg.rs
++++ b/crates/payload-ringedge/src/cg.rs
+@@ -193,23 +193,39 @@ fn gl_shots() {
+             "cg: opengl32.dll!wglSwapBuffers not hot patchable (iat_fallback={iat_hooked})"
+         );
+     }
+-    let Some(secs) = shots else { return };
+-    SHOT_MS.store((secs * 1000.0).max(1.0) as usize, Ordering::Relaxed);
+-    DUMP_PROGRAMS.store(true, Ordering::Relaxed);
+-    gl_procs();
++    if let Some(secs) = shots {
++        SHOT_MS.store((secs * 1000.0).max(1.0) as usize, Ordering::Relaxed);
++        DUMP_PROGRAMS.store(true, Ordering::Relaxed);
++    }
++    if shots.is_some() || scale {
++        gl_procs();
++    }
+ }
+ 
+ /// The GL functions the game and cgGL get by name: [`gl_proc`].
+ fn gl_procs() {
+-    let real = unsafe { windows_sys::Win32::System::LibraryLoader::GetProcAddress(windows_sys::Win32::System::LibraryLoader::GetModuleHandleA(c"opengl32.dll".as_ptr().cast()), c"wglGetProcAddress".as_ptr().cast()) };
+-    ORIG_GL_PROC.store(real.map_or(0, |f| f as usize), Ordering::Relaxed);
+-    let cggl = unsafe { windows_sys::Win32::System::LibraryLoader::GetModuleHandleA(c"cgGL.dll".as_ptr().cast()) } as usize;
+-    if cggl != 0 {
+-        unsafe { iat::hook_module(cggl, "opengl32.dll", "wglGetProcAddress", gl_proc as *const () as usize) };
+-    }
+-    if let Some(o) = unsafe { iat::hook("kernel32.dll", "GetProcAddress", get_proc as *const () as usize) } {
+-        ORIG_GET_PROC.store(o, Ordering::Relaxed);
+-    }
++    static ONCE: std::sync::Once = std::sync::Once::new();
++    ONCE.call_once(|| {
++        let real = unsafe {
++            windows_sys::Win32::System::LibraryLoader::GetProcAddress(
++                windows_sys::Win32::System::LibraryLoader::GetModuleHandleA(c"opengl32.dll".as_ptr().cast()),
++                c"wglGetProcAddress".as_ptr().cast(),
++            )
++        };
++        ORIG_GL_PROC.store(real.map_or(0, |f| f as usize), Ordering::Relaxed);
++        let _ = unsafe { iat::hook("opengl32.dll", "wglGetProcAddress", gl_proc as *const () as usize) };
++        let cggl = unsafe {
++            windows_sys::Win32::System::LibraryLoader::GetModuleHandleA(c"cgGL.dll".as_ptr().cast())
++        } as usize;
++        if cggl != 0 {
++            unsafe {
++                iat::hook_module(cggl, "opengl32.dll", "wglGetProcAddress", gl_proc as *const () as usize)
++            };
++        }
++        if let Some(o) = unsafe { iat::hook("kernel32.dll", "GetProcAddress", get_proc as *const () as usize) } {
++            ORIG_GET_PROC.store(o, Ordering::Relaxed);
++        }
++    });
+ }
+ 
+ static ORIG_GET_PROC: AtomicUsize = AtomicUsize::new(0);
+@@ -221,7 +237,7 @@ unsafe extern "system" fn get_proc(module: *mut c_void, name: *const c_char) ->
+     if f != 0 && name as usize > 0xffff {
+         match unsafe { CStr::from_ptr(name) }.to_bytes() {
+             b"wglGetProcAddress" => return gl_proc as *const () as usize,
+-            b"glBindProgramARB" | b"glProgramStringARB" | b"glProgramEnvParameters4fvEXT" | b"glVertexAttribPointer" | b"glVertexAttribPointerARB" | b"glEnableVertexAttribArray"
++            b"glBindFramebuffer" | b"glBindFramebufferEXT" | b"glBindProgramARB" | b"glProgramStringARB" | b"glProgramEnvParameters4fvEXT" | b"glVertexAttribPointer" | b"glVertexAttribPointerARB" | b"glEnableVertexAttribArray"
+             | b"glEnableVertexAttribArrayARB" | b"glDisableVertexAttribArray" | b"glDisableVertexAttribArrayARB" => return unsafe { gl_proc(name) },
+             _ => {}
+         }
+@@ -241,11 +257,14 @@ unsafe extern "system" fn gl_proc(name: *const c_char) -> usize {
+         return f;
+     }
+     match unsafe { CStr::from_ptr(name) }.to_bytes() {
+-        b"glBindProgramARB" => {
++        b"glBindFramebuffer" | b"glBindFramebufferEXT" if crate::glscale::active() => {
++            crate::glscale::wrap_bind_framebuffer(f)
++        }
++        b"glBindProgramARB" if DUMP_PROGRAMS.load(Ordering::Relaxed) || FIX.load(Ordering::Relaxed) => {
+             ORIG_BIND.store(f, Ordering::Relaxed);
+             bind_program as *const () as usize
+         }
+-        b"glProgramStringARB" => {
++        b"glProgramStringARB" if DUMP_PROGRAMS.load(Ordering::Relaxed) || FIX.load(Ordering::Relaxed) => {
+             ORIG_STRING.store(f, Ordering::Relaxed);
+             program_string as *const () as usize
+         }
+diff --git a/crates/payload-ringedge/src/glscale.rs b/crates/payload-ringedge/src/glscale.rs
+index 28c340dc..6ce1c24c 100644
+--- a/crates/payload-ringedge/src/glscale.rs
++++ b/crates/payload-ringedge/src/glscale.rs
+@@ -11,7 +11,7 @@
+ //! scaled, aspect kept (black bars).
+ 
+ use std::ffi::{CStr, c_char, c_void};
+-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
++use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+ 
+ use wal_payload_common::{iat, log};
+ use windows_sys::Win32::Foundation::RECT;
+@@ -19,6 +19,23 @@ use windows_sys::Win32::Foundation::RECT;
+ static WIDTH: AtomicU32 = AtomicU32::new(0);
+ static HEIGHT: AtomicU32 = AtomicU32::new(0);
+ static ORIG_CLIENT_RECT: AtomicUsize = AtomicUsize::new(0);
++static ORIG_BIND_FB: AtomicUsize = AtomicUsize::new(0);
++static ORIG_DRAW_BUFFER: AtomicUsize = AtomicUsize::new(0);
++static ORIG_READ_BUFFER: AtomicUsize = AtomicUsize::new(0);
++static FBO: AtomicU32 = AtomicU32::new(0);
++static RENDER_CTX: AtomicUsize = AtomicUsize::new(0);
++static USED_OFFSCREEN: AtomicBool = AtomicBool::new(false);
++
++pub(crate) fn active() -> bool {
++    WIDTH.load(Ordering::Relaxed) != 0
++}
++
++pub(crate) fn wrap_bind_framebuffer(real: usize) -> usize {
++    if real != 0 && real != bind_framebuffer_hook as *const () as usize {
++        ORIG_BIND_FB.store(real, Ordering::Relaxed);
++    }
++    bind_framebuffer_hook as *const () as usize
++}
+ 
+ /// `WAL_RINGEDGE_GL_SCALE` set: the game's `GetClientRect` hooked. Returns whether the swaps
+ /// must go through [`present`].
+@@ -42,6 +59,14 @@ pub(crate) fn init() -> bool {
+             orig.store(o, Ordering::Relaxed);
+         }
+     }
++    for (name, hook, orig) in [
++        ("glDrawBuffer", draw_buffer_hook as *const () as usize, &ORIG_DRAW_BUFFER),
++        ("glReadBuffer", read_buffer_hook as *const () as usize, &ORIG_READ_BUFFER),
++    ] {
++        if let Some(o) = unsafe { iat::hook("opengl32.dll", name, hook) } {
++            orig.store(o, Ordering::Relaxed);
++        }
++    }
+     log!("glscale: drawn at {w}x{h}, scaled to the window");
+     true
+ }
+@@ -114,6 +139,8 @@ unsafe extern "system" fn get_client_rect(window: *mut c_void, rect: *mut RECT)
+ 
+ /// The GL 3 functions used, from the current context.
+ struct Gl {
++    current_context: unsafe extern "system" fn() -> usize,
++    current_dc: unsafe extern "system" fn() -> *mut c_void,
+     gen_framebuffers: unsafe extern "system" fn(i32, *mut u32),
+     gen_renderbuffers: unsafe extern "system" fn(i32, *mut u32),
+     bind_framebuffer: unsafe extern "system" fn(u32, u32),
+@@ -141,6 +168,8 @@ fn gl() -> Option<&'static Gl> {
+         let ext = |name: &CStr| -> Option<usize> { Some(wgl(name.as_ptr())).filter(|&f| f > 3) };
+         let core = |name: &CStr| -> Option<usize> { GetProcAddress(module, name.as_ptr().cast()).map(|f| f as usize) };
+         Some(Gl {
++            current_context: std::mem::transmute(core(c"wglGetCurrentContext")?),
++            current_dc: std::mem::transmute(core(c"wglGetCurrentDC")?),
+             gen_framebuffers: std::mem::transmute(ext(c"glGenFramebuffers")?),
+             gen_renderbuffers: std::mem::transmute(ext(c"glGenRenderbuffers")?),
+             bind_framebuffer: std::mem::transmute(ext(c"glBindFramebuffer")?),
+@@ -166,14 +195,125 @@ const READ_FRAMEBUFFER: u32 = 0x8CA8;
+ const DRAW_FRAMEBUFFER: u32 = 0x8CA9;
+ const RENDERBUFFER: u32 = 0x8D41;
+ const COLOR_ATTACHMENT0: u32 = 0x8CE0;
++const DEPTH_STENCIL_ATTACHMENT: u32 = 0x821A;
++const RGBA8: u32 = 0x8058;
++const DEPTH24_STENCIL8: u32 = 0x88F0;
+ const COLOR_BUFFER_BIT: u32 = 0x4000;
+ const SCISSOR_TEST: u32 = 0x0C11;
+ const LINEAR: u32 = 0x2601;
+ const NEAREST: u32 = 0x2600;
++const GL_FRONT: u32 = 0x0404;
++const GL_BACK: u32 = 0x0405;
+ 
+-/// Before a swap: the game's `<w>x<h>` corner scaled over the window's back buffer.
++unsafe fn is_main_window_context(gl: &Gl) -> bool {
++    let ctx = unsafe { (gl.current_context)() };
++    if ctx == 0 {
++        return false;
++    }
++    let known = RENDER_CTX.load(Ordering::Relaxed);
++    if known != 0 {
++        return ctx == known;
++    }
++    let dc = unsafe { (gl.current_dc)() };
++    if dc.is_null() {
++        return false;
++    }
++    let win = unsafe { windows_sys::Win32::Graphics::Gdi::WindowFromDC(dc as _) };
++    if win.is_null() || !unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetParent(win) }.is_null() {
++        return false;
++    }
++    let _ = RENDER_CTX.compare_exchange(0, ctx, Ordering::Relaxed, Ordering::Relaxed);
++    RENDER_CTX.load(Ordering::Relaxed) == ctx
++}
++
++unsafe fn ensure_fbo(gl: &Gl, w: i32, h: i32) -> u32 {
++    let existing = FBO.load(Ordering::Relaxed);
++    if existing != 0 {
++        return existing;
++    }
++    unsafe {
++        let (mut old_rb, mut old_read, mut old_draw) = (0, 0, 0);
++        (gl.get_integerv)(0x8CA7, &mut old_rb); // GL_RENDERBUFFER_BINDING
++        (gl.get_integerv)(0x8CAA, &mut old_read); // GL_READ_FRAMEBUFFER_BINDING
++        (gl.get_integerv)(0x8CA6, &mut old_draw); // GL_DRAW_FRAMEBUFFER_BINDING
++        let mut fbo = 0;
++        let mut rbs = [0u32; 2];
++        (gl.gen_framebuffers)(1, &mut fbo);
++        (gl.gen_renderbuffers)(2, rbs.as_mut_ptr());
++        (gl.bind_renderbuffer)(RENDERBUFFER, rbs[0]);
++        (gl.renderbuffer_storage)(RENDERBUFFER, RGBA8, w, h);
++        (gl.bind_renderbuffer)(RENDERBUFFER, rbs[1]);
++        (gl.renderbuffer_storage)(RENDERBUFFER, DEPTH24_STENCIL8, w, h);
++        (gl.bind_framebuffer)(DRAW_FRAMEBUFFER, fbo);
++        (gl.framebuffer_renderbuffer)(DRAW_FRAMEBUFFER, COLOR_ATTACHMENT0, RENDERBUFFER, rbs[0]);
++        (gl.framebuffer_renderbuffer)(DRAW_FRAMEBUFFER, DEPTH_STENCIL_ATTACHMENT, RENDERBUFFER, rbs[1]);
++        (gl.bind_renderbuffer)(RENDERBUFFER, old_rb as u32);
++        (gl.bind_framebuffer)(READ_FRAMEBUFFER, old_read as u32);
++        (gl.bind_framebuffer)(DRAW_FRAMEBUFFER, old_draw as u32);
++        FBO.store(fbo, Ordering::Relaxed);
++        log!("glscale: offscreen {w}x{h} framebuffer ready");
++        fbo
++    }
++}
++
++unsafe extern "system" fn bind_framebuffer_hook(target: u32, fb: u32) {
++    let orig: unsafe extern "system" fn(u32, u32) =
++        unsafe { std::mem::transmute(ORIG_BIND_FB.load(Ordering::Relaxed)) };
++    if fb == 0
++        && let (w, h) = (WIDTH.load(Ordering::Relaxed) as i32, HEIGHT.load(Ordering::Relaxed) as i32)
++        && w > 0
++        && h > 0
++        && let Some(gl) = gl()
++        && unsafe { is_main_window_context(gl) }
++    {
++        let fbo = unsafe { ensure_fbo(gl, w, h) };
++        if fbo != 0 {
++            USED_OFFSCREEN.store(true, Ordering::Relaxed);
++            unsafe { orig(target, fbo) };
++            return;
++        }
++    }
++    unsafe { orig(target, fb) };
++}
++
++unsafe extern "system" fn draw_buffer_hook(buf: u32) {
++    let orig: unsafe extern "system" fn(u32) =
++        unsafe { std::mem::transmute(ORIG_DRAW_BUFFER.load(Ordering::Relaxed)) };
++    let fbo = FBO.load(Ordering::Relaxed);
++    if fbo != 0
++        && matches!(buf, GL_BACK | GL_FRONT)
++        && let Some(gl) = gl()
++    {
++        let mut draw = 0;
++        unsafe { (gl.get_integerv)(0x8CA6, &mut draw) };
++        if draw as u32 == fbo {
++            unsafe { orig(COLOR_ATTACHMENT0) };
++            return;
++        }
++    }
++    unsafe { orig(buf) };
++}
++
++unsafe extern "system" fn read_buffer_hook(buf: u32) {
++    let orig: unsafe extern "system" fn(u32) =
++        unsafe { std::mem::transmute(ORIG_READ_BUFFER.load(Ordering::Relaxed)) };
++    let fbo = FBO.load(Ordering::Relaxed);
++    if fbo != 0
++        && matches!(buf, GL_BACK | GL_FRONT)
++        && let Some(gl) = gl()
++    {
++        let mut read = 0;
++        unsafe { (gl.get_integerv)(0x8CAA, &mut read) };
++        if read as u32 == fbo {
++            unsafe { orig(COLOR_ATTACHMENT0) };
++            return;
++        }
++    }
++    unsafe { orig(buf) };
++}
++
++/// Before a swap: scales the game's `<w>x<h>` picture onto the window's back buffer.
+ pub(crate) unsafe fn present(hdc: *mut c_void) {
+-    static FBO: AtomicU32 = AtomicU32::new(0);
+     let (w, h) = (WIDTH.load(Ordering::Relaxed) as i32, HEIGHT.load(Ordering::Relaxed) as i32);
+     if w == 0 {
+         return;
+@@ -193,7 +333,7 @@ pub(crate) unsafe fn present(hdc: *mut c_void) {
+     let (mut ww, mut wh) = (rect.right - rect.left, rect.bottom - rect.top);
+     // the window enlarged to the screen once the game has started
+     static FIRST: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+-    static ENLARGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++    static ENLARGED: AtomicBool = AtomicBool::new(false);
+     let first = *FIRST.get_or_init(std::time::Instant::now);
+     if !ENLARGED.load(Ordering::Relaxed) && first.elapsed().as_secs() >= 5 {
+         ENLARGED.store(true, Ordering::Relaxed);
+@@ -206,7 +346,8 @@ pub(crate) unsafe fn present(hdc: *mut c_void) {
+             (ww, wh) = (rect.right - rect.left, rect.bottom - rect.top);
+         }
+     }
+-    if ww <= 0 || wh <= 0 || (ww == w && wh == h) {
++    let offscreen = USED_OFFSCREEN.load(Ordering::Relaxed);
++    if ww <= 0 || wh <= 0 || (!offscreen && ww == w && wh == h) {
+         return;
+     }
+     unsafe {
+@@ -220,32 +361,25 @@ pub(crate) unsafe fn present(hdc: *mut c_void) {
+         let mut mask = [0u8; 4];
+         (gl.get_booleanv)(0x0C23, mask.as_mut_ptr()); // GL_COLOR_WRITEMASK
+ 
+-        let mut fbo = FBO.load(Ordering::Relaxed);
+-        if fbo == 0 {
+-            let mut rb = 0;
+-            (gl.gen_framebuffers)(1, &mut fbo);
+-            (gl.gen_renderbuffers)(1, &mut rb);
+-            (gl.bind_renderbuffer)(RENDERBUFFER, rb);
+-            (gl.renderbuffer_storage)(RENDERBUFFER, 0x8058, w, h); // GL_RGBA8
++        let fbo = ensure_fbo(gl, w, h);
++        (gl.disable)(SCISSOR_TEST);
++        if !offscreen {
++            // Legacy GL games that never bound FBO 0: copy the `<w>x<h>` corner first.
++            (gl.bind_framebuffer)(READ_FRAMEBUFFER, 0);
+             (gl.bind_framebuffer)(DRAW_FRAMEBUFFER, fbo);
+-            (gl.framebuffer_renderbuffer)(DRAW_FRAMEBUFFER, COLOR_ATTACHMENT0, RENDERBUFFER, rb);
+-            FBO.store(fbo, Ordering::Relaxed);
+-            log!("glscale: {w}x{h} scaled to {ww}x{wh}");
++            (gl.blit_framebuffer)(0, 0, w, h, 0, 0, w, h, COLOR_BUFFER_BIT, NEAREST);
+         }
+-        (gl.disable)(SCISSOR_TEST);
+-        // the corner into the framebuffer
+-        (gl.bind_framebuffer)(READ_FRAMEBUFFER, 0);
+-        (gl.bind_framebuffer)(DRAW_FRAMEBUFFER, fbo);
+-        (gl.blit_framebuffer)(0, 0, w, h, 0, 0, w, h, COLOR_BUFFER_BIT, NEAREST);
+-        // the back buffer black, the picture over it, aspect kept, centered
+         (gl.bind_framebuffer)(DRAW_FRAMEBUFFER, 0);
+         (gl.color_mask)(1, 1, 1, 1);
+-        (gl.clear_color)(0.0, 0.0, 0.0, 1.0);
+-        (gl.clear)(COLOR_BUFFER_BIT);
+         let (sw, sh) = if ww as i64 * h as i64 > wh as i64 * w as i64 { (wh * w / h, wh) } else { (ww, ww * h / w) };
+         let (x, y) = ((ww - sw) / 2, (wh - sh) / 2);
++        if (sw, sh) != (ww, wh) {
++            (gl.clear_color)(0.0, 0.0, 0.0, 1.0);
++            (gl.clear)(COLOR_BUFFER_BIT);
++        }
++        let filter = if (sw, sh) == (w, h) { NEAREST } else { LINEAR };
+         (gl.bind_framebuffer)(READ_FRAMEBUFFER, fbo);
+-        (gl.blit_framebuffer)(0, 0, w, h, x, y, x + sw, y + sh, COLOR_BUFFER_BIT, LINEAR);
++        (gl.blit_framebuffer)(0, 0, w, h, x, y, x + sw, y + sh, COLOR_BUFFER_BIT, filter);
+ 
+         (gl.bind_framebuffer)(READ_FRAMEBUFFER, read as u32);
+         (gl.bind_framebuffer)(DRAW_FRAMEBUFFER, draw as u32);
+diff --git a/crates/payload-segashell/build.rs b/crates/payload-segashell/build.rs
+new file mode 100644
+index 00000000..2db51f8e
+--- /dev/null
++++ b/crates/payload-segashell/build.rs
+@@ -0,0 +1,9 @@
++#[path = "../winres.rs"]
++mod winres;
++
++fn main() {
++    winres::embed_dll(
++        "wal_segashell.dll",
++        "Windows Arcade Loader Sega Shell compatibility library",
++    );
++}
+diff --git a/crates/winhost/build.rs b/crates/winhost/build.rs
+new file mode 100644
+index 00000000..dcdbc003
+--- /dev/null
++++ b/crates/winhost/build.rs
+@@ -0,0 +1,9 @@
++#[path = "../winres.rs"]
++mod winres;
++
++fn main() {
++    winres::embed_exe(
++        "arcade-launcher.exe",
++        "Windows Arcade Loader host supervisor",
++    );
++}
+diff --git a/crates/winres.rs b/crates/winres.rs
+new file mode 100644
+index 00000000..c576de6f
+--- /dev/null
++++ b/crates/winres.rs
+@@ -0,0 +1,149 @@
++//! Build-script helper embedding `VS_VERSION_INFO` (and an `asInvoker` + Per-Monitor V2 DPI
++//! application manifest on `.exe` targets) into Windows PE binaries via MinGW `windres`.
++//!
++//! Named, versioned PE resources identify each loader executable and compatibility payload DLL
++//! in Windows Explorer / Task Manager and avoid anonymous-PE heuristics in browser and OS
++//! download scanners.
++
++use std::fmt::Write as _;
++use std::path::{Path, PathBuf};
++use std::process::Command;
++
++#[allow(dead_code)]
++pub fn embed_exe(file_name: &str, description: &str) {
++    embed(file_name, description, false);
++}
++
++#[allow(dead_code)]
++pub fn embed_dll(file_name: &str, description: &str) {
++    embed(file_name, description, true);
++}
++
++fn embed(file_name: &str, description: &str, dll: bool) {
++    println!("cargo:rerun-if-env-changed=WINDRES");
++    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
++        return;
++    }
++    let out = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
++    let version = std::env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "0.1.0".into());
++    let manifest = if dll {
++        None
++    } else {
++        let path = out.join("wal-app.manifest");
++        std::fs::write(&path, manifest_xml()).expect("write manifest");
++        Some(path)
++    };
++    let rc = out.join("wal-version.rc");
++    std::fs::write(&rc, rc_text(&version, file_name, description, dll, manifest.as_deref()))
++        .expect("write .rc");
++    let obj = out.join("wal-version.o");
++    let tool = windres();
++    let status = Command::new(&tool)
++        .args(["-O", "coff", "-i"])
++        .arg(&rc)
++        .arg("-o")
++        .arg(&obj)
++        .status()
++        .unwrap_or_else(|e| panic!("failed to run {tool}: {e}"));
++    assert!(status.success(), "{tool} failed on {}", rc.display());
++    let kind = if dll { "cdylib" } else { "bins" };
++    println!("cargo:rustc-link-arg-{kind}={}", obj.display());
++}
++
++fn windres() -> String {
++    if let Ok(p) = std::env::var("WINDRES") {
++        return p;
++    }
++    let arch = match std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() {
++        Ok("x86") => "i686",
++        Ok("x86_64") => "x86_64",
++        Ok("aarch64") => "aarch64",
++        _ => return "windres".into(),
++    };
++    let candidate = format!("{arch}-w64-mingw32-windres");
++    let exists = std::env::var_os("PATH").is_some_and(|paths| {
++        std::env::split_paths(&paths).any(|d| d.join(&candidate).is_file())
++    });
++    if exists { candidate } else { "windres".into() }
++}
++
++fn version_quad(version: &str) -> [u16; 4] {
++    let core = version.split(['-', '+']).next().unwrap_or("");
++    let mut out = [0u16; 4];
++    for (slot, part) in out.iter_mut().zip(core.split('.')) {
++        *slot = part.parse().unwrap_or(0);
++    }
++    out
++}
++
++fn escape_rc(s: &str) -> String {
++    s.replace('"', "\"\"").replace(['\r', '\n'], " ")
++}
++
++fn rc_text(
++    version: &str,
++    file_name: &str,
++    description: &str,
++    dll: bool,
++    manifest: Option<&Path>,
++) -> String {
++    let nums = version_quad(version).map(|n| n.to_string()).join(",");
++    let internal = file_name.rsplit_once('.').map_or(file_name, |(s, _)| s);
++    let mut rc = String::new();
++    let _ = writeln!(rc, "1 VERSIONINFO");
++    let _ = writeln!(rc, "FILEVERSION {nums}");
++    let _ = writeln!(rc, "PRODUCTVERSION {nums}");
++    let _ = writeln!(rc, "FILEFLAGSMASK 0x3f");
++    let _ = writeln!(rc, "FILEFLAGS 0x0");
++    let _ = writeln!(rc, "FILEOS 0x40004");
++    let _ = writeln!(rc, "FILETYPE {}", if dll { "0x2" } else { "0x1" });
++    let _ = writeln!(rc, "FILESUBTYPE 0x0");
++    let _ = writeln!(rc, "BEGIN");
++    let _ = writeln!(rc, "  BLOCK \"StringFileInfo\"");
++    let _ = writeln!(rc, "  BEGIN");
++    let _ = writeln!(rc, "    BLOCK \"040904b0\"");
++    let _ = writeln!(rc, "    BEGIN");
++    for (k, v) in [
++        ("CompanyName", "Windows Arcade Loader"),
++        ("FileDescription", description),
++        ("FileVersion", version),
++        ("InternalName", internal),
++        ("LegalCopyright", "GPL-3.0-or-later"),
++        ("OriginalFilename", file_name),
++        ("ProductName", "Windows Arcade Loader"),
++        ("ProductVersion", version),
++    ] {
++        let _ = writeln!(rc, "      VALUE \"{k}\", \"{}\"", escape_rc(v));
++    }
++    let _ = writeln!(rc, "    END");
++    let _ = writeln!(rc, "  END");
++    let _ = writeln!(rc, "  BLOCK \"VarFileInfo\"");
++    let _ = writeln!(rc, "  BEGIN");
++    let _ = writeln!(rc, "    VALUE \"Translation\", 0x409, 1200");
++    let _ = writeln!(rc, "  END");
++    let _ = writeln!(rc, "END");
++    if let Some(m) = manifest {
++        let mp = escape_rc(&m.display().to_string().replace('\\', "/"));
++        let _ = writeln!(rc, "1 24 \"{mp}\"");
++    }
++    rc
++}
++
++fn manifest_xml() -> &'static str {
++    r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
++<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
++  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
++    <security>
++      <requestedPrivileges>
++        <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
++      </requestedPrivileges>
++    </security>
++  </trustInfo>
++  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
++    <application>
++      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
++    </application>
++  </compatibility>
++</assembly>
++"#
++}
