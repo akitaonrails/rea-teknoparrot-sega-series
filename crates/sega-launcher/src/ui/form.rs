@@ -23,11 +23,14 @@ pub enum Row {
     Fullscreen,
     SteeringLock,
     ForceFeedback,
+    InvertFfb,
     Deadzone,
+    LanCabinets,
+    CabinetId,
 }
 
 impl Row {
-    pub const ALL: [Row; 9] = [
+    pub const ALL: [Row; 12] = [
         Row::Look,
         Row::Render,
         Row::Output,
@@ -36,7 +39,10 @@ impl Row {
         Row::Fullscreen,
         Row::SteeringLock,
         Row::ForceFeedback,
+        Row::InvertFfb,
         Row::Deadzone,
+        Row::LanCabinets,
+        Row::CabinetId,
     ];
 
     /// The settings key (and command-line option `--<key>`) of this row.
@@ -50,7 +56,10 @@ impl Row {
             Row::Fullscreen => "fullscreen",
             Row::SteeringLock => "steering_lock",
             Row::ForceFeedback => "force_feedback",
+            Row::InvertFfb => "invert_ffb",
             Row::Deadzone => "deadzone",
+            Row::LanCabinets => "lan_cabinets",
+            Row::CabinetId => "cabinet_id",
         }
     }
 
@@ -83,6 +92,8 @@ pub const RENDER_FIXED: &str =
     "This game always draws at its own size; the upscaler still fits it to your screen.";
 pub const WHEEL_OWN: &str =
     "This game reads your wheel itself: set the lock and strength in your wheel's software.";
+pub const LAN_DAYTONA_ONLY: &str = "Only Daytona Championship USA supports LAN link play.";
+pub const LAN_OFF: &str = "Set LAN cabinets above 1 to choose a cabinet number.";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Form {
@@ -95,6 +106,8 @@ pub struct Form {
     pub screen: Option<(u32, u32)>,
     /// The game draws at one size only (the render row does nothing).
     pub render_fixed: bool,
+    /// The game supports LAN cabinet linking (Daytona Championship USA).
+    pub lan_supported: bool,
 }
 
 fn area(s: &Size) -> u64 {
@@ -129,6 +142,7 @@ impl Form {
             feeds_input: true,
             screen: None,
             render_fixed: false,
+            lan_supported: false,
         }
     }
 
@@ -138,8 +152,13 @@ impl Form {
             Row::Sharpness if !matches!(self.settings.upscaler, Upscaler::Fsr | Upscaler::Nis) => {
                 Some(SHARPNESS_OFF)
             }
-            Row::SteeringLock | Row::ForceFeedback if !self.feeds_input => Some(WHEEL_OWN),
+            Row::SteeringLock | Row::ForceFeedback | Row::InvertFfb if !self.feeds_input => {
+                Some(WHEEL_OWN)
+            }
             Row::Render if self.render_fixed => Some(RENDER_FIXED),
+            Row::LanCabinets if !self.lan_supported => Some(LAN_DAYTONA_ONLY),
+            Row::CabinetId if !self.lan_supported => Some(LAN_DAYTONA_ONLY),
+            Row::CabinetId if self.settings.lan_cabinets <= 1 => Some(LAN_OFF),
             _ => None,
         }
     }
@@ -162,7 +181,16 @@ impl Form {
                 Some(0) => "Off".into(),
                 Some(n) => format!("{n}%"),
             },
+            Row::InvertFfb => if s.invert_ffb { "On" } else { "Off" }.to_string(),
             Row::Deadzone => format!("{}%", s.deadzone),
+            Row::LanCabinets => match s.lan_cabinets {
+                0 | 1 => "Off".into(),
+                n => format!("{n} cabinets"),
+            },
+            Row::CabinetId => match s.cabinet_id {
+                0 | 1 => "1 (Master)".into(),
+                n => format!("{n} (Slave)"),
+            },
         }
     }
 
@@ -209,7 +237,16 @@ impl Form {
                     Some(n) => Some((i32::from(n) + d * FFB_STEP).clamp(0, 200) as u8),
                 };
             }
+            Row::InvertFfb => s.invert_ffb = !s.invert_ffb,
             Row::Deadzone => s.deadzone = (i32::from(s.deadzone) + d).clamp(0, 30) as u8,
+            Row::LanCabinets => {
+                s.lan_cabinets = (i32::from(s.lan_cabinets) + d).clamp(1, 8) as u8;
+                s.cabinet_id = s.cabinet_id.clamp(1, s.lan_cabinets);
+            }
+            Row::CabinetId => {
+                let max = i32::from(s.lan_cabinets.clamp(1, 8));
+                s.cabinet_id = (i32::from(s.cabinet_id) + d).clamp(1, max) as u8;
+            }
         }
         if settings::PICTURE.contains(&row.key()) && self.settings != before {
             self.settings.look = None;
@@ -365,7 +402,38 @@ mod tests {
         for row in Row::ALL {
             assert!(!f.value(row).is_empty());
         }
-        assert!(SHARPNESS_OFF.ends_with('.') && WHEEL_OWN.ends_with('.'));
+        assert!(
+            SHARPNESS_OFF.ends_with('.')
+                && WHEEL_OWN.ends_with('.')
+                && LAN_DAYTONA_ONLY.ends_with('.')
+                && LAN_OFF.ends_with('.')
+        );
+    }
+
+    #[test]
+    fn invert_ffb_and_daytona_lan_rows_step_and_disable_cleanly() {
+        let mut f = form();
+        assert_eq!(f.value(Row::InvertFfb), "Off");
+        assert!(f.adjust(Row::InvertFfb, 1, false));
+        assert_eq!(f.value(Row::InvertFfb), "On");
+
+        // Non-Daytona game disables LAN rows.
+        assert_eq!(f.disabled(Row::LanCabinets), Some(LAN_DAYTONA_ONLY));
+        assert_eq!(f.disabled(Row::CabinetId), Some(LAN_DAYTONA_ONLY));
+        assert!(!f.adjust(Row::LanCabinets, 1, false));
+
+        // Daytona enables LAN cabinets; cabinet ID unlocks once > 1.
+        f.lan_supported = true;
+        assert!(f.disabled(Row::LanCabinets).is_none());
+        assert_eq!(f.disabled(Row::CabinetId), Some(LAN_OFF));
+        assert!(f.adjust(Row::LanCabinets, 2, false));
+        assert_eq!(f.value(Row::LanCabinets), "3 cabinets");
+        assert!(f.disabled(Row::CabinetId).is_none());
+        assert!(f.adjust(Row::CabinetId, 5, false));
+        assert_eq!(f.value(Row::CabinetId), "3 (Slave)");
+        // Lowering LAN cabinets clamps cabinet_id.
+        assert!(f.adjust(Row::LanCabinets, -1, false));
+        assert_eq!(f.value(Row::CabinetId), "2 (Slave)");
     }
 
     #[test]

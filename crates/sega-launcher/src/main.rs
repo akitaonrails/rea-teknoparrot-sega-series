@@ -522,8 +522,14 @@ mod tests {
             "540",
             "--force-feedback",
             "80",
+            "--invert-ffb",
+            "on",
             "--deadzone",
             "9",
+            "--lan-cabinets",
+            "4",
+            "--cabinet-id",
+            "2",
         ]);
         let mut s = Settings::default();
         apply_options(&inv, &mut s, game_of("sr3"), None);
@@ -534,7 +540,10 @@ mod tests {
         assert!(!s.fullscreen);
         assert_eq!(s.steering_lock, SteeringLock::Degrees(540));
         assert_eq!(s.force_feedback, Some(80));
+        assert!(s.invert_ffb);
         assert_eq!(s.deadzone, 9);
+        assert_eq!(s.lan_cabinets, 4);
+        assert_eq!(s.cabinet_id, 2);
         let keys: Vec<_> = inv.options.iter().map(|(k, _)| *k).collect();
         for spec in settings::OPTIONS.iter().filter(|s| s.key != "look") {
             assert!(keys.contains(&spec.key), "{} untested", spec.key);

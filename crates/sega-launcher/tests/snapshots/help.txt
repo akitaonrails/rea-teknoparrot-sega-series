@@ -17,7 +17,10 @@ Options (saved in that game's settings):
   --fullscreen on|off                       Full screen (Linux helper)
   --steering-lock 180|270|360|540|900|full  Steering lock
   --force-feedback <0-200>                  Force feedback
+  --invert-ffb on|off                       Invert force feedback
   --deadzone <0-30>                         Stick dead zone
+  --lan-cabinets <1-8>                      LAN cabinets
+  --cabinet-id <1-8>                        Cabinet ID
 
 Test options for --play:
   --headless               run in an invisible display

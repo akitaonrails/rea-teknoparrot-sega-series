@@ -332,13 +332,14 @@ fn the_pad_moves_through_the_hub_once_per_press() {
         });
         h.run_steps(2);
     };
-    assert_eq!(h.state().model().selected, 0);
+    let start = usize::from(cfg!(windows));
+    assert_eq!(h.state().model().selected, start);
     pad(&mut h, rea_launcher::pad::DPAD_RIGHT);
     pad(&mut h, rea_launcher::pad::DPAD_RIGHT);
-    assert_eq!(h.state().model().selected, 1, "held: one step");
+    assert_eq!(h.state().model().selected, start + 1, "held: one step");
     pad(&mut h, 0);
     pad(&mut h, rea_launcher::pad::DPAD_RIGHT);
-    assert_eq!(h.state().model().selected, 2);
+    assert_eq!(h.state().model().selected, start + 2);
 }
 
 #[test]

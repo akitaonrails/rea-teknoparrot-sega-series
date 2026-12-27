@@ -40,6 +40,21 @@
 # Values: 0 to 200.
 #force_feedback =
 
+# Flip the direction of steering force feedback when a wheel driver pushes
+# the wrong way (for example Thrustmaster T300RS on Windows).
+# Values: on or off.
+#invert_ffb =
+
 # How far, in percent, a pad's stick moves before the car steers.
 # Values: 0 to 30.
 #deadzone =
+
+# Total linked cabinets for Daytona Championship USA on a 192.168.1.x LAN; 1
+# is single player.
+# Values: 1 to 8.
+#lan_cabinets =
+
+# This PC's cabinet number in a linked Daytona Championship USA race: 1 is
+# Master, 2 to 8 are Slaves.
+# Values: 1 to 8.
+#cabinet_id =

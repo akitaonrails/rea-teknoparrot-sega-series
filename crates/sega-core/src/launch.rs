@@ -402,6 +402,110 @@ pub fn xbased_ini(size: Size, fullscreen: bool, s: &Settings) -> String {
     )
 }
 
+/// Updates `key=value` entries inside `[section]` of an INI file, keeping
+/// comments, line endings and all other sections and keys intact. Missing
+/// keys are appended to `[section]` (which is created at the end if absent).
+pub fn patch_ini_section(text: &str, section: &str, updates: &[(&str, String)]) -> String {
+    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut out: Vec<String> = Vec::new();
+    let mut done = vec![false; updates.len()];
+    let mut in_section = false;
+    let mut saw_section = false;
+
+    let flush_missing = |out: &mut Vec<String>, done: &mut [bool]| {
+        for (i, (k, v)) in updates.iter().enumerate() {
+            if !done[i] {
+                out.push(format!("{k}={v}"));
+                done[i] = true;
+            }
+        }
+    };
+
+    for raw in text.lines() {
+        let line = raw.strip_suffix('\r').unwrap_or(raw);
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            if in_section {
+                flush_missing(&mut out, &mut done);
+            }
+            let name = trimmed[1..trimmed.len() - 1].trim();
+            in_section = name.eq_ignore_ascii_case(section);
+            if in_section {
+                saw_section = true;
+            }
+            out.push(line.to_string());
+            continue;
+        }
+        if in_section
+            && !trimmed.starts_with(';')
+            && !trimmed.starts_with('#')
+            && let Some((k, _)) = line.split_once('=')
+        {
+            let k_trim = k.trim();
+            if let Some(pos) = updates
+                .iter()
+                .position(|(want, _)| want.eq_ignore_ascii_case(k_trim))
+            {
+                if !done[pos] {
+                    out.push(format!("{}={}", updates[pos].0, updates[pos].1));
+                    done[pos] = true;
+                }
+                continue;
+            }
+        }
+        out.push(line.to_string());
+    }
+
+    if in_section {
+        flush_missing(&mut out, &mut done);
+    } else if !saw_section {
+        if !out.is_empty() && !out.last().is_some_and(|l| l.is_empty()) {
+            out.push(String::new());
+        }
+        out.push(format!("[{section}]"));
+        flush_missing(&mut out, &mut done);
+    }
+
+    let mut joined = out.join(eol);
+    if !joined.is_empty() {
+        joined.push_str(eol);
+    }
+    joined
+}
+
+/// Patches Daytona Championship USA's runtime `Sega/ShellData/ShellData.ini`
+/// and `Sega/ShellData/GameSettings.ini` for single-player (`lan_cabinets = 1`)
+/// or linked LAN play (`lan_cabinets = 2..=8`, `cabinet_id = 1..=lan_cabinets`,
+/// rea-teknoparrot-sega-series#16).
+pub fn patch_daytona_lan_ini(
+    shell_data: &str,
+    game_settings: &str,
+    s: &Settings,
+) -> (String, String) {
+    let total = s.lan_cabinets.clamp(1, 8);
+    let enabled = u8::from(total > 1);
+    let id = if total > 1 {
+        s.cabinet_id.clamp(1, total)
+    } else {
+        1
+    };
+    let shell_out = patch_ini_section(
+        shell_data,
+        "Network",
+        &[
+            ("Enabled", enabled.to_string()),
+            ("CabinetID", id.to_string()),
+            ("NumCabinets", total.to_string()),
+        ],
+    );
+    let game_out = patch_ini_section(
+        game_settings,
+        "GameSettings",
+        &[("TOTAL CABINETS", total.to_string())],
+    );
+    (shell_out, game_out)
+}
+
 /// Why a game can't be planned yet (a route still being brought up).
 pub type NotYet = String;
 
@@ -1209,5 +1313,47 @@ mod tests {
             assert!(env(&w, "XDG_CACHE_HOME").is_none());
             assert!(file(&w, "xbased/xbased.ini").contains("fullscreen=1\n"));
         }
+    }
+
+    /// rea-teknoparrot-sega-series#16: Daytona Championship USA reads
+    /// `[Network] Enabled / CabinetID / NumCabinets` from `ShellData.ini` and
+    /// `[GameSettings] TOTAL CABINETS` from `GameSettings.ini`.
+    #[test]
+    fn daytona_lan_ini_patch_preserves_other_keys_and_clamps_cabinet_id() {
+        let shell = "[Credit]\r\nFreeplay=0\r\n[Network]\r\nEnabled=0\r\nCabinetID=1\r\nNumCabinets=1\r\n[CalibrationData]\r\nSteeringCentre=0\r\n";
+        let game = "[GameSettings]\r\nDIFFICULTY=EASY\r\nINSTANT REMATCH=YES\r\n";
+
+        let linked = Settings {
+            lan_cabinets: 4,
+            cabinet_id: 2,
+            ..Settings::default()
+        };
+        let (s_out, g_out) = patch_daytona_lan_ini(shell, game, &linked);
+        assert!(s_out.contains("Freeplay=0\r\n"), "{s_out}");
+        assert!(
+            s_out.contains("[Network]\r\nEnabled=1\r\nCabinetID=2\r\nNumCabinets=4\r\n"),
+            "{s_out}"
+        );
+        assert!(s_out.contains("SteeringCentre=0\r\n"), "{s_out}");
+        assert!(
+            g_out.contains("DIFFICULTY=EASY\r\nINSTANT REMATCH=YES\r\nTOTAL CABINETS=4\r\n"),
+            "{g_out}"
+        );
+
+        // Cabinet ID above total cabinets clamps to total; single-player resets to 0 / 1 / 1.
+        let clamped = Settings {
+            lan_cabinets: 2,
+            cabinet_id: 6,
+            ..Settings::default()
+        };
+        let (s_clamped, _) = patch_daytona_lan_ini(&s_out, &g_out, &clamped);
+        assert!(s_clamped.contains("CabinetID=2\r\nNumCabinets=2\r\n"));
+
+        let (s_off, g_off) = patch_daytona_lan_ini(&s_out, &g_out, &Settings::default());
+        assert!(
+            s_off.contains("[Network]\r\nEnabled=0\r\nCabinetID=1\r\nNumCabinets=1\r\n"),
+            "{s_off}"
+        );
+        assert!(g_off.contains("TOTAL CABINETS=1\r\n"), "{g_off}");
     }
 }

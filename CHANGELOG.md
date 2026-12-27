@@ -6,6 +6,35 @@ All notable changes to this launcher. The format follows
 
 ## Unreleased
 
+### Added
+
+- **Invert force feedback** (`invert_ffb` / `--invert-ffb`): flips the sign of
+  the steering constant force channel for wheels whose Windows DirectInput
+  driver reverses force feedback polarity (such as the Thrustmaster T300RS;
+  [#17](https://github.com/akitaonrails/rea-teknoparrot-sega-series/issues/17)).
+- **Daytona Championship USA LAN link play** (`lan_cabinets` /
+  `--lan-cabinets` and `cabinet_id` / `--cabinet-id`): configures the private
+  runtime copies of `Sega/ShellData/ShellData.ini` (`[Network] Enabled`,
+  `CabinetID`, `NumCabinets`) and `Sega/ShellData/GameSettings.ini`
+  (`[GameSettings] TOTAL CABINETS`) for 2 to 8 linked cabinets on a
+  `192.168.1.x` subnet (`1` = Master, `2..=8` = Slave) without modifying the
+  read-only game folder
+  ([#16](https://github.com/akitaonrails/rea-teknoparrot-sega-series/issues/16)).
+
+### Changed
+
+- Updated `rea-launcher-sdk` to `v0.21.0`.
+
+### Fixed
+
+- Corrected Thrustmaster T300RS (`044f:b66e`) default shift paddle indices to
+  button 2 (right paddle / shift up) and button 1 (left paddle / shift down),
+  rendered the hub's running and error overlays in foreground areas so
+  clicking `OK` always dismisses error dialogs, and skipped Linux-only blocked
+  first games on Windows startup so the Settings tab opens on a playable game
+  instead of showing locked wheel controls
+  ([#17](https://github.com/akitaonrails/rea-teknoparrot-sega-series/issues/17)).
+
 ## 0.11.1 - 2026-12-25
 
 ### Fixed

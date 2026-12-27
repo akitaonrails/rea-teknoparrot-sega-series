@@ -3,16 +3,16 @@ Window
   GenericContainer
     GenericContainer
       GenericContainer
-        Label value="OutRun 2 SP SDX"
-        Label value="Sega Lindbergh · 2006"
-        Label value="Super Deluxe Lindbergh edition of OutRun 2 SP with widescreen HD visuals, 30 stages across both tours and 10 licensed Ferraris."
-        Label value="Not supported yet"
-        Label value="Linux only (Sega Lindbergh)."
-        Button label="Play" description="Linux only (Sega Lindbergh)." disabled [62 504 251 560]
-        Button label="Settings" [269 504 458 560]
+        Label value="OutRun 2 SP Special Tours"
+        Label value="Sega Chihiro · 2004"
+        Label value="AM2's expanded Chihiro sequel to OutRun 2 adding 15 American-inspired courses, slipstreaming and Heart Attack mode."
+        Label value="Not in your library"
+        Label value="Not found in your game folders. Add its folder in Settings, then choose Rescan."
+        Button label="Play" description="Not found in your game folders." disabled [62 524 251 580]
+        Button label="Settings" [269 524 458 580]
         Label value="Your games · 0 of 7 found"
-        RadioButton label="OutRun 2 SP SDX" description="2006, Sega Lindbergh, Not supported yet" toggled=True [62 609 218 696]
-        RadioButton label="OutRun 2 SP Special Tours" description="2004, Sega Chihiro, Not in your library" toggled=False [229 609 384 696]
+        RadioButton label="OutRun 2 SP SDX" description="2006, Sega Lindbergh, Not supported yet" toggled=False [62 609 218 696]
+        RadioButton label="OutRun 2 SP Special Tours" description="2004, Sega Chihiro, Not in your library" toggled=True [229 609 384 696]
         RadioButton label="Crazy Taxi High Roller" description="2003, Sega Chihiro, Not in your library" toggled=False [396 609 551 696]
         RadioButton label="SEGA Rally 3" description="2008, Sega Europa-R, Not in your library" toggled=False [562 609 718 696]
         RadioButton label="SEGA Racing Classic" description="2009, Sega RingWide, Not in your library" toggled=False [729 609 884 696]

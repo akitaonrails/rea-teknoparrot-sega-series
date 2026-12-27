@@ -22,8 +22,9 @@ Window
         Tab label="Controls" toggled=False [457 19 559 61]
         Tab label="Settings" toggled=False [568 19 668 61]
         Label value="Controller: No controller"
-        Label value="Getting SEGA Rally 3 ready…"
-        Label value="This takes a few seconds the first time."
+  GenericContainer
+    Label value="Getting SEGA Rally 3 ready…"
+    Label value="This takes a few seconds the first time."
 == an error, started: false
 Window
   GenericContainer
@@ -48,9 +49,10 @@ Window
         Tab label="Controls" toggled=False [457 19 559 61]
         Tab label="Settings" toggled=False [568 19 668 61]
         Label value="Controller: No controller"
-        Label value="SEGA Rally 3 couldn't start"
-        Label value="Starting gamescope (is it installed?).\n\nCheck that the game folder is complete, then try again. Details are in /data/launcher.log."
-        Button label="OK" [322 448 478 503]
+  GenericContainer
+    Label value="SEGA Rally 3 couldn't start"
+    Label value="Starting gamescope (is it installed?).\n\nCheck that the game folder is complete, then try again. Details are in /data/launcher.log."
+    Button label="OK" [322 448 478 503]
 == getting the game ready
 Window
   GenericContainer
@@ -75,8 +77,9 @@ Window
         Tab label="Controls" toggled=False [457 19 559 61]
         Tab label="Settings" toggled=False [568 19 668 61]
         Label value="Controller: No controller"
-        Label value="Getting SEGA Rally 3 ready…"
-        Label value="This takes a few seconds the first time."
+  GenericContainer
+    Label value="Getting SEGA Rally 3 ready…"
+    Label value="This takes a few seconds the first time."
 == the game running
 Window
   GenericContainer
@@ -101,9 +104,10 @@ Window
         Tab label="Controls" toggled=False [457 19 559 61]
         Tab label="Settings" toggled=False [568 19 668 61]
         Label value="Controller: No controller"
-        Label value="SEGA Rally 3 is running"
-        Label value="Close the game window or press Stop to come back."
-        Button label="Stop" [540 506 740 561]
+  GenericContainer
+    Label value="SEGA Rally 3 is running"
+    Label value="Close the game window or press Stop to come back."
+    Button label="Stop" [540 506 740 561]
 == Stop pressed
 Window
   GenericContainer
@@ -128,9 +132,10 @@ Window
         Tab label="Controls" toggled=False [457 19 559 61]
         Tab label="Settings" toggled=False [568 19 668 61]
         Label value="Controller: No controller"
-        Label value="SEGA Rally 3 is running"
-        Label value="Close the game window or press Stop to come back."
-        Button label="Stop" description="Stopping the game…" disabled [540 506 740 561]
+  GenericContainer
+    Label value="SEGA Rally 3 is running"
+    Label value="Close the game window or press Stop to come back."
+    Button label="Stop" description="Stopping the game…" disabled [540 506 740 561]
 == an error, started: true
 Window
   GenericContainer
@@ -155,6 +160,7 @@ Window
         Tab label="Controls" toggled=False [457 19 559 61]
         Tab label="Settings" toggled=False [568 19 668 61]
         Label value="Controller: No controller"
-        Label value="SEGA Rally 3 stopped with an error"
-        Label value="Starting gamescope (is it installed?).\n\nTry again. If it happens again, the game's log is /data/runtimes/sr3/session.log."
-        Button label="OK" [322 448 478 503]
+  GenericContainer
+    Label value="SEGA Rally 3 stopped with an error"
+    Label value="Starting gamescope (is it installed?).\n\nTry again. If it happens again, the game's log is /data/runtimes/sr3/session.log."
+    Button label="OK" [322 448 478 503]

@@ -354,6 +354,7 @@ impl HubBackend for Sega {
         // lindbergh-loader reads the wheel itself (no lock or strength from us)
         form.feeds_input = !matches!(g.route, Route::Lindbergh);
         form.render_fixed = g.render_fixed();
+        form.lan_supported = g.id == catalog::GameId::Daytona;
         form.screen = screen;
         form
     }

@@ -181,10 +181,31 @@ pub const OPTIONS: &[OptionSpec] = &[
          Unset: the game's own, or half of it on a direct-drive wheel.",
     ),
     OptionSpec::new(
+        "invert_ffb",
+        Kind::Toggle,
+        "Invert force feedback",
+        "Flip the direction of steering force feedback when a wheel driver pushes the wrong way \
+         (for example Thrustmaster T300RS on Windows).",
+    ),
+    OptionSpec::new(
         "deadzone",
         Kind::Range { min: 0, max: 30 },
         "Stick dead zone",
         "How far, in percent, a pad's stick moves before the car steers.",
+    ),
+    OptionSpec::new(
+        "lan_cabinets",
+        Kind::Range { min: 1, max: 8 },
+        "LAN cabinets",
+        "Total linked cabinets for Daytona Championship USA on a 192.168.1.x LAN; 1 is single \
+         player.",
+    ),
+    OptionSpec::new(
+        "cabinet_id",
+        Kind::Range { min: 1, max: 8 },
+        "Cabinet ID",
+        "This PC's cabinet number in a linked Daytona Championship USA race: 1 is Master, 2 to 8 \
+         are Slaves.",
     ),
 ];
 
@@ -205,8 +226,17 @@ pub struct Settings {
     /// (unset): the game's own, or [`rea_launcher::ffb::DIRECT_DRIVE_STRENGTH`]
     /// on a direct-drive base ([`Settings::ffb_percent`]).
     pub force_feedback: Option<u8>,
+    /// Flip the sign of steering constant force (for wheels whose driver
+    /// reverses FFB polarity, such as Thrustmaster T300RS on Windows).
+    pub invert_ffb: bool,
     /// Pad stick dead zone, percent of the stick's travel (0–30).
     pub deadzone: u8,
+    /// Total linked cabinets for Daytona Championship USA LAN play (1 = off,
+    /// 2–8 = linked).
+    pub lan_cabinets: u8,
+    /// This cabinet's ID in a linked Daytona Championship USA race
+    /// (1 = Master, 2–8 = Slave).
+    pub cabinet_id: u8,
 }
 
 impl Default for Settings {
@@ -220,7 +250,10 @@ impl Default for Settings {
             fullscreen: true,
             steering_lock: SteeringLock::DEFAULT,
             force_feedback: None,
+            invert_ffb: false,
             deadzone: 5,
+            lan_cabinets: 1,
+            cabinet_id: 1,
         }
     }
 }
@@ -248,7 +281,10 @@ impl Settings {
                 };
             }
             ("force_feedback", Value::Number(n)) => self.force_feedback = Some(n as u8),
+            ("invert_ffb", Value::Toggle(b)) => self.invert_ffb = b,
             ("deadzone", Value::Number(n)) => self.deadzone = n as u8,
+            ("lan_cabinets", Value::Number(n)) => self.lan_cabinets = n as u8,
+            ("cabinet_id", Value::Number(n)) => self.cabinet_id = n as u8,
             _ => return Err(Rejected::Unknown),
         }
         Ok(())
@@ -275,7 +311,10 @@ impl Settings {
                 SteeringLock::Degrees(d) => d.to_string(),
             },
             "force_feedback" => self.force_feedback?.to_string(),
+            "invert_ffb" => cfg::on_off(self.invert_ffb).into(),
             "deadzone" => self.deadzone.to_string(),
+            "lan_cabinets" => self.lan_cabinets.to_string(),
+            "cabinet_id" => self.cabinet_id.to_string(),
             _ => return None,
         })
     }
@@ -430,12 +469,17 @@ mod tests {
 
     #[test]
     fn wheel_options_round_trip() {
-        let (s, p) = Settings::parse("steering_lock = full\nforce_feedback = 150\ndeadzone = 12\n");
+        let (s, p) = Settings::parse(
+            "steering_lock = full\nforce_feedback = 150\ninvert_ffb = on\ndeadzone = 12\n\
+             lan_cabinets = 4\ncabinet_id = 2\n",
+        );
         assert!(p.is_empty(), "{p:?}");
         assert_eq!(s.steering_lock, SteeringLock::Full);
         assert_eq!(s.force_feedback_gain(), 1.5);
         assert_eq!(s.ffb_percent(true), 150, "the player's choice on any wheel");
+        assert!(s.invert_ffb);
         assert!((s.deadzone_fraction() - 0.12).abs() < 1e-6);
+        assert_eq!((s.lan_cabinets, s.cabinet_id), (4, 2));
         let again = Settings::parse(&s.save("")).0;
         assert_eq!(again, s);
     }

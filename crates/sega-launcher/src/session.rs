@@ -171,6 +171,24 @@ pub fn prepare(
     let saves_dir = sega_core::saves::dir(&paths.data, game.slug);
     sega_core::saves::sync_before(game, &rt, &saves_dir, Host::current())
         .context("syncing save files")?;
+    if game.id == sega_core::catalog::GameId::Daytona {
+        let shell_ini = rt.join("Sega/ShellData/ShellData.ini");
+        let game_ini = rt.join("Sega/ShellData/GameSettings.ini");
+        if shell_ini.is_file() || game_ini.is_file() {
+            let shell_text = fs::read_to_string(&shell_ini).unwrap_or_default();
+            let game_text = fs::read_to_string(&game_ini).unwrap_or_default();
+            let (next_shell, next_game) =
+                launch::patch_daytona_lan_ini(&shell_text, &game_text, settings);
+            if shell_ini.is_file() && next_shell != shell_text {
+                fsx::write_atomic(&shell_ini, &next_shell)
+                    .with_context(|| format!("writing {}", shell_ini.display()))?;
+            }
+            if game_ini.is_file() && next_game != game_text {
+                fsx::write_atomic(&game_ini, &next_game)
+                    .with_context(|| format!("writing {}", game_ini.display()))?;
+            }
+        }
+    }
     if matches!(game.route, Route::Xbased) {
         // Reclaim any ~400-480 MiB FATX netboot image left by v0.8.x xemu runs.
         let _ = fs::remove_file(rt.join(format!("{}.bin", game.slug)));

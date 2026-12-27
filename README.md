@@ -164,7 +164,10 @@ first and the other flags win; any picture flag makes the look Custom.
 | Full screen | `--fullscreen on\|off` | Full screen or a window |
 | Steering lock | `--steering-lock 180\|270\|360\|540\|900\|full` | How far your wheel turns lock to lock in the game |
 | Force feedback | `--force-feedback 0-200` | The wheel's force, in percent of the game's; Auto (unset, one step below Off) is the game's own, or 50 % on a direct-drive wheel |
+| Invert force feedback | `--invert-ffb on\|off` | Flip steering force feedback direction for wheels whose Windows driver reverses constant-force polarity (such as Thrustmaster T300RS) |
 | Stick dead zone | `--deadzone 0-30` | How far a stick moves before the car steers |
+| LAN cabinets | `--lan-cabinets 1-8` | Total linked cabinets for Daytona Championship USA on a `192.168.1.x` LAN (`1` = single player) |
+| Cabinet ID | `--cabinet-id 1-8` | This PC's cabinet number in a linked Daytona Championship USA race (`1` = Master, `2` to `8` = Slave) |
 
 Other commands: `--list` (what was found; works while the window is open),
 `--check [<game>]` (what could start, without starting), `--library
@@ -188,8 +191,25 @@ Other commands: `--list` (what was found; works while the window is open),
 - **A game stops right away**: the launcher says so, with the lines of the
   game's log that tell why; the whole log is `runtimes/<game>/session.log`,
   and every message is also in `launcher.log`.
-- **The wheel turns the wrong way or too far**: set the steering lock in
-  Settings, and turn off your wheel software's own lock.
+- **The wheel turns the wrong way, pulls to full lock on its own, or turns too
+  far**: turn on **Invert force feedback** (`--invert-ffb on`) in that game's
+  Settings when a wheel driver reverses constant-force polarity (seen on
+  Thrustmaster T300RS on Windows, [#17](https://github.com/akitaonrails/rea-teknoparrot-sega-series/issues/17)).
+  Set **Steering lock** to `270°` in the game's Settings (and if you want a
+  physical stop at 270° on a 1080° wheel, set the rotation angle to 270° in
+  Thrustmaster Control Panel as well). Use `Alt+F4` (or the hub's **Stop**
+  button) to exit Windows arcade games cleanly.
+- **Daytona Championship USA LAN multiplayer**: set **LAN cabinets** to the
+  total number of PCs (`2` to `8`) on every machine and give each PC a distinct
+  **Cabinet ID** (`1` = Master, `2` to `8` = Slave). `Daytona.exe` broadcasts
+  over `192.168.1.255`, so all participating PCs should be on the same
+  `192.168.1.x` subnet with `Daytona.exe` allowed through the firewall
+  ([#16](https://github.com/akitaonrails/rea-teknoparrot-sega-series/issues/16)).
+- **Windows reports `os error 225` ("file contains a virus or potentially
+  unwanted software")**: Windows Defender quarantined `arcade-launcher.exe`,
+  `wal-loader.exe` or a payload DLL inside `components\wal`. Verify the release
+  zip against `SHA256SUMS` or `gh attestation verify` first, then restore the
+  file or exclude the launcher's `components\wal` folder in Windows Security.
 - **A direct-drive wheel (Fanatec CSL DD / GT DD Pro, MOZA, Simucube…)
   shakes from side to side when you let go**: SEGA Rally 3 and Daytona
   centre the wheel themselves, 60 times a second and a few hundredths of
