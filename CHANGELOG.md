@@ -6,6 +6,24 @@ All notable changes to this launcher. The format follows
 
 ## Unreleased
 
+## 0.12.1 - 2026-12-30
+
+### Changed
+
+- Updated `rea-launcher-sdk` to `v0.21.1`.
+- Updated the bundled Linux Wine runner (`components/runner`) from
+  `GE-Proton11-19` to `GE-Proton11-20`
+  ([#19](https://github.com/akitaonrails/rea-teknoparrot-sega-series/issues/19)).
+
+### Fixed
+
+- Windows DirectInput8 wheels (such as Logitech G29): refreshed joystick axes
+  immediately after opening devices in `Devices::scan` and populated missing
+  gas or brake pedals incrementally when DirectInput reports zeroed axes on
+  startup or a saved `wheel.ini` omits pedal entries (`rea-launcher-sdk`
+  `v0.21.1`;
+  [rea-teknoparrot-initial-d-series#57](https://github.com/akitaonrails/rea-teknoparrot-initial-d-series/issues/57)).
+
 ## 0.12.0 - 2026-12-27
 
 ### Added

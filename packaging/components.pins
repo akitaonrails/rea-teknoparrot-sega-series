@@ -2,8 +2,8 @@
 # fetched by scripts/build-components.sh: checked by SHA-256, downloaded to a .part
 # file first (a download cut short never wedges the next build).
 #
-# GE-Proton 11-19: the Wine runner of the Linux package
-runner https://github.com/GloriousEggroll/proton-ge-custom/releases/download/GE-Proton11-19/GE-Proton11-19-x86_64.tar.gz 84f8a906b3bf0597489050ddc709f205ba13668debeb412e26c921675b877f9f
+# GE-Proton 11-20: the Wine runner of the Linux package
+runner https://github.com/GloriousEggroll/proton-ge-custom/releases/download/GE-Proton11-20/GE-Proton11-20-x86_64.tar.gz 7a5212a5ef8329daebd726afa45db6281f8e9d7d7b1f9da17db3020f8c22bff1
 # winetricks (windowsarcadeloader installs native XAudio with it)
 winetricks https://raw.githubusercontent.com/Winetricks/winetricks/20260125/src/winetricks 431f82fc74000e6c864409f1d8fb495d696c03928808e3e8acffc45179312a7b
 # cabextract 1.11 (GPL-3.0): winetricks unpacks directx_Jun2010_redist.exe with it on SteamOS / Linux (#5)
